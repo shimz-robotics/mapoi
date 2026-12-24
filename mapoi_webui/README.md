@@ -149,11 +149,13 @@ ros2 launch mapoi_webui mapoi_webui.launch.yaml maps_path:=/path/to/maps map_nam
 
 ### B. webui + mapoi_server together (for editing)
 
-For editing POIs/Routes/CustomTags on a desktop PC only (no robot operation / Nav2 / RViz needed). Includes `mapoi_bringup` with a minimal config (`with_nav2_bridge=false`, `with_rviz_publisher=false`, `simulator=none`).
+Use this launch to edit POIs, routes, and custom tags on a desktop. It starts the WebUI and `mapoi_server` in the `/mapoi_editor` namespace with the Nav2 and AMCL bridges, RViz publisher, and simulator integration disabled.
 
 ```bash
 ros2 launch mapoi_webui mapoi_editor.launch.yaml maps_path:=/path/to/maps map_name:=your_map
 ```
+
+The editor uses services under `/mapoi_editor/mapoi/`. Initial pose requests stay on `/mapoi_editor/mapoi/initialpose_poi` and do not reach the robot's default `/mapoi/initialpose_poi` or `/initialpose` topics. Saves still write to `maps_path` directly. Use a copy to keep edits separate from the robot's files.
 
 ### C. Integrated operation / demo (Nav2 + sim + webui, all together)
 
