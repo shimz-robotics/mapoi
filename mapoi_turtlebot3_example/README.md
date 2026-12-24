@@ -26,6 +26,8 @@ source install/setup.bash
 
 ## Quick start
 
+The default world uses the [bundled ground plane and sun](./gazebo_models/README.md). After installation, you can run the demo without a network connection or a prefilled Gazebo cache.
+
 The launch file selects `param/$ROS_DISTRO/burger.yaml` from the installed package. For Jazzy and Lyrical, CMake installs [the same configuration](./param/jazzy/burger.yaml). Rebuild after editing it, or pass `params_file:=/absolute/path/to/your.yaml` to override the defaults.
 
 In the Jazzy and Lyrical Gazebo demos, the Burger publishes `/scan` at 5 Hz. The collision monitor allows 0.3 seconds between scans to accommodate small timing variations and stops the robot if the scans go stale. This setting applies only to the demo.

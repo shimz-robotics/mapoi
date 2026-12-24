@@ -6,6 +6,8 @@
   <description>TurtleBot3 simulation example for mapoi with sample maps and client nodes</description>
   <maintainer email="kimura.shunsuke@shimz.co.jp">Shunsuke Kimura</maintainer>
   <license>MIT</license>
+  <!-- Ground plane and sun in gazebo_models/. See gazebo_models/README.md. -->
+  <license>CC-BY-3.0</license>
   <url type="repository">https://github.com/shimz-robotics/mapoi</url>
   <url type="bugtracker">https://github.com/shimz-robotics/mapoi/issues</url>
   <author email="kimura.shunsuke@shimz.co.jp">Shunsuke Kimura</author>

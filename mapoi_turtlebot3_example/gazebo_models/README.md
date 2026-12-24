@@ -1,14 +1,15 @@
 # Vendored Gazebo default models
 
-This directory contains the minimal subset of Gazebo default models
-required by `turtlebot3_*.world` files when running the Docker demo.
+This directory contains the ground plane and sun for the default TurtleBot3
+demo in both source builds and Docker images.
 
 ## Why vendor them
 
-The Docker image sets `GAZEBO_MODEL_DATABASE_URI=` (empty) to prevent
-Gazebo from blocking on `gazebosim.org` at startup. With the URI
-disabled, Gazebo cannot fetch these models online, so we ship them in
-the repo and `COPY` them into `~/.gazebo/models/` at image build time.
+CMake installs both models with their attribution. On Humble, the launch
+file adds this directory to `GAZEBO_MODEL_PATH` for Gazebo Classic. On Jazzy
+and Lyrical, the default world refers to two Gazebo Fuel URLs. The launcher
+replaces these URLs with local model references in a temporary copy and
+removes the copy at shutdown. Custom worlds are left unchanged.
 
 ## Source and license
 

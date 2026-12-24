@@ -45,6 +45,7 @@ ament_auto_add_executable(camera_node
 install(FILES param/jazzy/burger.yaml DESTINATION share/${PROJECT_NAME}/param/lyrical)
 install(
   DIRECTORY
+    gazebo_models
     launch
     maps
     param

@@ -3,10 +3,13 @@
 import os
 from pathlib import Path
 import signal
+from tempfile import TemporaryDirectory
 from threading import Event
 from uuid import uuid4
 
-from ament_index_python.packages import get_package_prefix, PackageNotFoundError
+from ament_index_python.packages import (
+    get_package_prefix, get_package_share_directory, PackageNotFoundError,
+)
 from launch import LaunchDescription
 from launch.actions import (
     EmitEvent, ExecuteProcess, OpaqueFunction, RegisterEventHandler,
@@ -21,6 +24,28 @@ from launch_ros.actions import SetRemap
 from launch_ros.ros_adapters import get_ros_node
 from nav2_msgs.srv import ManageLifecycleNodes
 from rclpy import get_rmw_implementation_identifier
+
+
+def _use_local_models(context):
+    # The upstream world uses Fuel URLs even when Gazebo's model path contains
+    # both models. Only adapt the bundled demo, never a custom world (#480).
+    source = Path(LaunchConfiguration('world').perform(context))
+    share = Path(get_package_share_directory('turtlebot3_gazebo'))
+    if source != share / 'worlds' / 'turtlebot3_world.world':
+        return
+    fuel = 'https://fuel.gazebosim.org/1.0/OpenRobotics/models/'
+    world = source.read_text(encoding='utf-8')
+    local = world.replace(fuel + 'Ground Plane', 'model://ground_plane')
+    local = local.replace(fuel + 'Sun', 'model://sun')
+    if local == world:
+        return
+    directory = TemporaryDirectory(prefix='mapoi_world_')
+    target = Path(directory.name) / source.name
+    target.write_text(local, encoding='utf-8')
+    return [
+        SetLaunchConfiguration('world', str(target)),
+        RegisterEventHandler(OnShutdown(on_shutdown=lambda event, context: directory.cleanup())),
+    ]
 
 
 def _server_exited(event, context):
@@ -110,6 +135,7 @@ def generate_launch_description():
         condition=IfCondition(LaunchConfiguration('gazebo_gui', default='true')),
     )
     return LaunchDescription([
+        OpaqueFunction(function=_use_local_models),
         OpaqueFunction(
             function=_order_shutdown, args=[gui],
             condition=IfCondition(LaunchConfiguration('shutdown_nav2_first', default='false')),

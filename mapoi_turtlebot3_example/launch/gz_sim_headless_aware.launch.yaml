@@ -28,6 +28,9 @@ launch:
 - append_env:
     name: GZ_SIM_RESOURCE_PATH
     value: "$(find-pkg-share turtlebot3_gazebo)/models"
+- append_env:
+    name: GZ_SIM_RESOURCE_PATH
+    value: "$(find-pkg-share mapoi_turtlebot3_example)/gazebo_models"
 
 # サーバーが先に終了した場合だけ、デモ全体の終了を要求する (#475)。
 - include:

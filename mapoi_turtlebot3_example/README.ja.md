@@ -27,6 +27,8 @@ source install/setup.bash
 
 ## クイックスタート
 
+標準のワールドは[同梱の床と照明](./gazebo_models/README.md)を使います。インストール後は Gazebo のキャッシュが空でもオフラインで動作します。
+
 起動時にインストール先の `param/$ROS_DISTRO/burger.yaml` を読み込みます。Jazzy と Lyrical は [同じ設定](./param/jazzy/burger.yaml) を使います。編集後は再ビルドしてください。別の設定を使う場合は起動時に `params_file:=/absolute/path/to/your.yaml` を指定します。
 
 Jazzy と Lyrical の Gazebo デモでは Burger の `/scan` が 5 Hz のため、衝突監視は計測間隔の揺らぎを見込んで 0.3 秒まで許容し、スキャンが途絶えた場合はロボットを停止させます。この設定はデモ専用です。

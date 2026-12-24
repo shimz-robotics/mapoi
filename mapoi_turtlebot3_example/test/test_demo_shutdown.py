@@ -17,6 +17,28 @@ import pytest
 LAUNCH = runpy.run_path(str(Path(__file__).resolve().parents[1] / 'launch' / 'gz_server.launch.py'))
 
 
+def test_only_default_world_uses_bundled_models(monkeypatch, tmp_path):
+    localize = LAUNCH['_use_local_models']
+    monkeypatch.setitem(localize.__globals__, 'get_package_share_directory', lambda _: str(tmp_path))
+    context = LaunchContext()
+    world = tmp_path / 'worlds' / 'turtlebot3_world.world'
+    world.parent.mkdir()
+    fuel = 'https://fuel.gazebosim.org/1.0/OpenRobotics/models/'
+    original = f'<uri>{fuel}Ground Plane</uri><uri>{fuel}Sun</uri><uri>model://turtlebot3_world</uri>'
+    world.write_text(original)
+    context.launch_configurations['world'] = str(tmp_path / 'custom.world')
+    assert localize(context) is None
+    context.launch_configurations['world'] = str(world)
+    configure, cleanup = localize(context)
+    configure.execute(context)
+    copy = Path(context.launch_configurations['world'])
+    assert copy.read_text() == (
+        '<uri>model://ground_plane</uri><uri>model://sun</uri><uri>model://turtlebot3_world</uri>')
+    assert world.read_text() == original
+    cleanup.event_handler.handle(ShutdownEvent(), context)
+    assert not copy.exists()
+
+
 def test_server_exit_requests_shutdown_only_once():
     exited = LAUNCH['_server_exited']
     event = SimpleNamespace(returncode=1)
