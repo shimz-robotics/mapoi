@@ -150,11 +150,13 @@ ros2 launch mapoi_webui mapoi_webui.launch.yaml maps_path:=/path/to/maps map_nam
 
 ### B. webui + mapoi_server を一緒に起動 (エディター用)
 
-PC でデスクトップ上の POI/Route/CustomTags 編集だけ行いたい用途 (ロボット動作 / Nav2 / RViz は不要)。`mapoi_bringup` を minimal config (`with_nav2_bridge=false`, `with_rviz_publisher=false`, `simulator=none`) で include する。
+PC で POI・ルート・カスタムタグを編集するときに使います。WebUI と `mapoi_server` を `/mapoi_editor` 名前空間で起動します。Nav2 と AMCL のブリッジ、RViz 用の配信、シミュレーター連携は無効です。
 
 ```bash
 ros2 launch mapoi_webui mapoi_editor.launch.yaml maps_path:=/path/to/maps map_name:=your_map
 ```
+
+編集用のサービスは `/mapoi_editor/mapoi/` 配下にあります。初期位置の要求は `/mapoi_editor/mapoi/initialpose_poi` にのみ配信され、走行側の既定の `/mapoi/initialpose_poi` や `/initialpose` には届きません。保存時には `maps_path` 内のファイルを直接更新します。走行側のファイルと分けたい場合は、地図ディレクトリをコピーして指定してください。
 
 ### C. 統合運用 / デモ (Nav2 + sim + webui を全部)
 

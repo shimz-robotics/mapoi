@@ -82,6 +82,26 @@ def test_config_file_exists():
     assert CONFIG_PATH.is_file(), f"demo config が見つからない: {CONFIG_PATH}"
 
 
+def test_follow_path_cancel_timeout():
+    """取り消した FollowPath の結果を待てるように制御周期 2 回分を確保する (#481)。"""
+    source = Path(__file__).resolve().parents[1] / "param"
+    for distro, key in (("humble", "default_server_timeout"), ("jazzy", "default_cancel_timeout")):
+        params = yaml.safe_load((source / distro / "burger.yaml").read_text(encoding="utf-8"))
+        frequency = params["controller_server"]["ros__parameters"]["controller_frequency"]
+        timeout_ms = params["bt_navigator"]["ros__parameters"][key]
+        assert frequency > 0 and timeout_ms >= 2 * 1000 / frequency, distro
+
+
+def test_burger_scan_source_timeout():
+    """5 Hz スキャンの実測間隔 0.236 秒を許容し、2 周期以内に失効する (#474)。"""
+    path = Path(__file__).resolve().parents[1] / "param" / "jazzy" / "burger.yaml"
+    monitor = yaml.safe_load(path.read_text(encoding="utf-8"))["collision_monitor"]["ros__parameters"]
+    assert "scan" in monitor["observation_sources"]
+    assert monitor["scan"]["enabled"] is True
+    assert monitor["scan"]["topic"] == "/scan"
+    assert 0.236 < monitor["scan"]["source_timeout"] < 2 / 5
+
+
 def test_all_poi_xy_tolerance_above_floor():
     """全 POI の tolerance.xy が下限 (0.30) 以上 (#230 / #243)。
 
@@ -117,6 +137,13 @@ def test_goal_yaw_is_strict():
     assert math.isclose(yaw, GOAL_YAW_TOLERANCE, rel_tol=0.0, abs_tol=1e-4), (
         f"goal の tolerance.yaw={yaw} が厳密値 {GOAL_YAW_TOLERANCE} から外れた"
     )
+    # Nav2 の成功でも到達扱いになるため、両方の許容値を検査する (#265, #478)。
+    source = Path(__file__).resolve().parents[1] / "param"
+    for distro in ("humble", "jazzy"):  # Lyrical は Jazzy と共通
+        params = yaml.safe_load((source / distro / "burger.yaml").read_text(encoding="utf-8"))
+        controller = params["controller_server"]["ros__parameters"]
+        checker, = controller["goal_checker_plugins"]
+        assert 0 < controller[checker]["yaw_goal_tolerance"] <= yaw + 1e-4, distro
 
 
 def test_landmark_tag_exclusive_with_waypoint_and_pause():

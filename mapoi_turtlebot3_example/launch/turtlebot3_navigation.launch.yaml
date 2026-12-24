@@ -25,7 +25,7 @@ launch:
 - arg:
     name: gazebo_gui
     default: "true"
-    description: "Launch シミュレータ GUI (Humble: gzclient / Jazzy: gz sim -g). false で headless. server は常時起動"
+    description: "Launch シミュレータ GUI (Humble: gzclient / Jazzy・Lyrical: gz sim -g). false で headless. server は常時起動"
 
 - arg:
     name: waypoint_arrival_mode
@@ -40,57 +40,67 @@ launch:
         demo launch だけ mapoi を既定にする。
 
 
-# Gazebo launch (distro 別の headless-aware wrapper を使い分け)
-# - Humble: Gazebo Classic 用 (gazebo_ros gzserver/gzclient を条件化)
-# - Jazzy 以降: gz-sim 用 (ros_gz_sim gz_sim を server/GUI で条件化)
-# 両 wrapper とも gazebo_gui arg を受け、false で headless 起動
-- include:
-    file: "$(find-pkg-share mapoi_turtlebot3_example)/launch/gazebo_headless_aware.launch.yaml"
-    arg:
-      - {name: gazebo_gui, value: "$(var gazebo_gui)"}
-      - {name: use_sim_time, value: "$(var use_sim_time)"}
-    if: $(eval "'$(env ROS_DISTRO)' == 'humble'")
+# Lyrical の Nav2 は 1 プロセスにまとめて、Gazebo より先に終了する (#475)。
+# RViz の Navigation 2 パネルも同じ管理サービスを使うため、この group に含める。
+# Humble と Jazzy では個別起動にしてコンポーネントの同時終了を避ける。
+- group:
+  - let: {name: rviz_preload, value: "$(env LD_PRELOAD '')"}
+  - let:
+      name: compose_nav2
+      value: $(eval "'$(env ROS_DISTRO)' == 'lyrical'")
 
-- include:
-    file: "$(find-pkg-share mapoi_turtlebot3_example)/launch/gz_sim_headless_aware.launch.yaml"
-    arg:
-      - {name: gazebo_gui, value: "$(var gazebo_gui)"}
-      - {name: use_sim_time, value: "$(var use_sim_time)"}
-    unless: $(eval "'$(env ROS_DISTRO)' == 'humble'")
+  - include:
+      file: "$(find-pkg-share mapoi_turtlebot3_example)/launch/gazebo_headless_aware.launch.yaml"
+      arg:
+        - {name: gazebo_gui, value: "$(var gazebo_gui)"}
+        - {name: use_sim_time, value: "$(var use_sim_time)"}
+      if: $(eval "'$(env ROS_DISTRO)' == 'humble'")
+
+  - include:
+      file: "$(find-pkg-share mapoi_turtlebot3_example)/launch/gz_sim_headless_aware.launch.yaml"
+      arg:
+        - {name: gazebo_gui, value: "$(var gazebo_gui)"}
+        - {name: use_sim_time, value: "$(var use_sim_time)"}
+        - {name: shutdown_nav2_first, value: "$(var compose_nav2)"}
+      unless: $(eval "'$(env ROS_DISTRO)' == 'humble'")
+
+  - include:
+      file: "$(find-pkg-share nav2_bringup)/launch/bringup_launch.py"
+      arg:
+        - {name: map, value: "$(var map)"}
+        - {name: params_file, value: "$(var params_file)"}
+        - {name: use_sim_time, value: "$(var use_sim_time)"}
+        - {name: use_composition, value: "$(var compose_nav2)"}
+
+  # RViz2 (skip in headless)
+  - node:
+      pkg: rviz2
+      exec: rviz2
+      env:
+        - {name: LD_PRELOAD, value: "$(var rviz_preload)"}
+      args: "-d $(find-pkg-share mapoi_turtlebot3_example)/rviz/tb3_navigation2.rviz"
+      param:
+        - {name: use_sim_time, value: "$(var use_sim_time)"}
+      output: "screen"
+      if: $(var rviz)
 
 
-# Include Nav2 bringup
-- include:
-    file: "$(find-pkg-share nav2_bringup)/launch/bringup_launch.py"
-    arg:
-      - {name: map, value: "$(var map)"}
-      - {name: params_file, value: "$(var params_file)"}
-      - {name: use_sim_time, value: "$(var use_sim_time)"}
-
-
-# RViz2 (skip in headless)
-- node:
-    pkg: rviz2
-    exec: rviz2
-    args: "-d $(find-pkg-share mapoi_turtlebot3_example)/rviz/tb3_navigation2.rviz"
-    param:
-      - {name: use_sim_time, value: "$(var use_sim_time)"}
-    output: "screen"
-    if: $(var rviz)
-
-
-# Mapoi bringup (mapoi_server / mapoi_nav2_bridge / mapoi_rviz2_publisher +
-# simulator に応じて mapoi_gazebo_bridge (Humble) または mapoi_gz_bridge + parameter_bridge (Jazzy))
-- include:
-    file: "$(find-pkg-share mapoi_server)/launch/mapoi_bringup.launch.yaml"
-    arg:
-      - {name: maps_path, value: "$(find-pkg-share mapoi_turtlebot3_example)/maps"}
-      - {name: map_name, value: "turtlebot3_world"}
-      - {name: config_file, value: "mapoi_config.yaml"}
-      - {name: simulator, value: "$(eval \"'gazebo' if '$(env ROS_DISTRO)' == 'humble' else 'gz'\")"}
-      - {name: robot_entity_name, value: "$(env TURTLEBOT3_MODEL)"}
-      - {name: robot_sdf_path, value: "$(find-pkg-share turtlebot3_gazebo)/models/turtlebot3_$(env TURTLEBOT3_MODEL)/model.sdf"}
-      - {name: waypoint_arrival_mode, value: "$(var waypoint_arrival_mode)"}
+# Nav2 の有効化を待つのは走行用の bridge だけ。地図と初期位置は先に配信する (#483)。
+- group:
+  - let:
+      name: launch-prefix
+      value: 'python3 "$(find-pkg-share mapoi_turtlebot3_example)/launch/start_nav2_bridge.py"'
+  - let: {name: launch-prefix-filter, value: "^mapoi_nav2_bridge$"}
+  - include:
+      file: "$(find-pkg-share mapoi_server)/launch/mapoi_bringup.launch.yaml"
+      arg:
+        - {name: maps_path, value: "$(find-pkg-share mapoi_turtlebot3_example)/maps"}
+        - {name: map_name, value: "turtlebot3_world"}
+        - {name: config_file, value: "mapoi_config.yaml"}
+        - {name: simulator, value: "$(eval \"'gazebo' if '$(env ROS_DISTRO)' == 'humble' else 'gz'\")"}
+        - {name: robot_entity_name, value: "$(env TURTLEBOT3_MODEL)"}
+        - {name: robot_sdf_path, value: "$(find-pkg-share turtlebot3_gazebo)/models/turtlebot3_$(env TURTLEBOT3_MODEL)/model.sdf"}
+        - {name: waypoint_arrival_mode, value: "$(var waypoint_arrival_mode)"}
 
 # Mapoi Web UI
 # robot_radius は Nav2 param (param/$(ROS_DISTRO)/burger.yaml の `robot_radius: 0.1`)

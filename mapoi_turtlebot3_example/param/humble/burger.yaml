@@ -60,7 +60,8 @@ bt_navigator:
     odom_topic: /odom
     default_bt_xml_filename: "navigate_w_replanning_and_recovery.xml"
     bt_loop_duration: 10
-    default_server_timeout: 20
+    # Humble shares the response timeout with cancellation. Allow two 10 Hz cycles (#481).
+    default_server_timeout: 200
     enable_groot_monitoring: True
     groot_zmq_publisher_port: 1666
     groot_zmq_server_port: 1667
@@ -123,7 +124,7 @@ controller_server:
       stateful: True
       plugin: "nav2_controller::SimpleGoalChecker"
       xy_goal_tolerance: 0.25
-      yaw_goal_tolerance: 0.25
+      yaw_goal_tolerance: 0.10  # Match the demo goal's tolerance.yaw (#478).
 
     # DWB parameters
     FollowPath:

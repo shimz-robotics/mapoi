@@ -18,11 +18,17 @@ launch:
     default: "true"
     description: "Launch gzclient (Gazebo GUI). Set false for headless."
 
+# Gazebo Classic は model://ground_plane と model://sun を参照する (#480)。
+- append_env:
+    name: GAZEBO_MODEL_PATH
+    value: "$(find-pkg-share mapoi_turtlebot3_example)/gazebo_models"
+
 # gzserver (常時)
 - include:
     file: "$(find-pkg-share gazebo_ros)/launch/gzserver.launch.py"
     arg:
       - {name: world, value: "$(var world)"}
+      - {name: server_required, value: "true"}
 
 # gzclient (conditional)
 - include:

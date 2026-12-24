@@ -11,6 +11,15 @@ narrative: root ``CHANGELOG.rst`` / the GitHub Releases page.
 Forthcoming
 -----------
 
+0.6.1 (2026-12-24)
+------------------
+
+* Link the Gazebo bridges against the CMake targets exported by ``gazebo_msgs`` and ``ros_gz_interfaces`` for compatibility with Lyrical (#460).
+* Shut down the ROS context before destroying nodes in the Nav2 bridge unit tests to avoid a deadlock during tf2 teardown (#462).
+* Resume at the pending waypoint and wait for the old Nav2 goal to finish before sending its replacement in mapoi arrival mode (#469, #470).
+* Report an aborted route when FollowWaypoints returns missed waypoints (#472).
+* Discard stale POI and route lookup responses after cancellation, map changes, or new commands (#477).
+
 0.6.0 (2026-07-15)
 ------------------
 

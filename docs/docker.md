@@ -82,6 +82,10 @@ The Navigation badge in the WebUI shows the readiness of the nav backend (Nav2 a
 
 To try local changes, clone the repository and build with compose.
 
+For **Lyrical**, run `ROS_DISTRO=lyrical docker compose up --build demo` in the checkout. This builds a local Burger demo using the bundled maps. The published images still target Humble and Jazzy. See the [sample README](../mapoi_turtlebot3_example/README.md#building-a-map-slam) for the separate requirements for mapping with Cartographer.
+
+The Lyrical build upgrades packages inside the image before installing Nav2 to keep ROS message libraries compatible. To check the result, open http://localhost:8765, wait for navigation to become available and run `tutorial_01_basic`. The robot should reach `goal` via `basic_waypoint`.
+
 > **`ROS_DISTRO` environment variable behavior**: The `docker compose` image / build switches distro via `${ROS_DISTRO:-jazzy}`.
 > - If `ROS_DISTRO` from the shell / `.env` is **non-empty**, that value is used (e.g. `humble` if you have sourced ROS 2 Humble on the host, `jazzy` for Jazzy)
 > - If **empty or unset**, the fallback default is `jazzy` (primary distro)

@@ -10,6 +10,20 @@ narrative: root ``CHANGELOG.rst`` / the GitHub Releases page.
 Forthcoming
 -----------
 
+0.6.1 (2026-12-24)
+------------------
+
+* Use the tf2 ``Quaternion.hpp`` header in the navigation client to build on Lyrical (#460).
+* Shorten the sample POI descriptions to describe each location and move the test notes into YAML comments (#458).
+* Update the example setup instructions to use apt packages (#466).
+* Run the bundled maps on Lyrical using the Gazebo and Navigation2 packages without the TurtleBot3 metapackage (#473).
+* Allow 0.3 seconds between scans from the 5 Hz simulated lidar on Jazzy and Lyrical (#474).
+* Coordinate Gazebo, Nav2 and RViz shutdown on Ctrl+C (#475).
+* Match the Nav2 yaw tolerance to the sample goal's 0.10 rad tolerance (#478).
+* Use the bundled ground plane and sun when the demo starts with an empty Gazebo cache (#480).
+* Allow two controller cycles for the FollowPath result after cancellation. Humble shares this timeout with other behavior tree action requests (#481).
+* Keep navigation controls disabled during Nav2 startup so the first route is accepted (#483).
+
 0.6.0 (2026-07-15)
 ------------------
 

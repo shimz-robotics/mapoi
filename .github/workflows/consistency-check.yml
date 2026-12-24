@@ -56,7 +56,8 @@ jobs:
   webui_e2e:
     # jsdom 不可の Leaflet 直結部 + 全 js 200 配信を headless chromium で smoke (#284)。
     # 配信は ROS 非依存の Python モックサーバ (e2e/server/mock_server.py)。GL/GPU 不要。
-    runs-on: ubuntu-latest
+    # lockfile の Playwright 1.60.0 は Ubuntu 26.04 用の Chromium を提供していない。
+    runs-on: ubuntu-24.04
     timeout-minutes: 15  # SSE 常時接続 / install のハング保険
     steps:
       - uses: actions/checkout@v4

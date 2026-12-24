@@ -1,4 +1,4 @@
-# Headless-aware wrapper of turtlebot3_gazebo/launch/turtlebot3_world.launch.py (Jazzy / gz-sim 版).
+# Headless-aware wrapper of turtlebot3_gazebo/launch/turtlebot3_world.launch.py (Jazzy / Lyrical).
 # 上流の turtlebot3_world.launch.py は gz_sim を server (-s) と GUI (-g) の 2 つの
 # IncludeLaunchDescription として無条件に起動するため、gazebo_gui arg で GUI 側を
 # 条件化したラッパーを用意する。
@@ -19,29 +19,22 @@ launch:
     default: "true"
     description: "Launch gz GUI client (-g). Set false for headless."
 
+- arg:
+    name: shutdown_nav2_first
+    default: "false"
+    description: "Keep simulation time running until the demo Nav2 lifecycle manager shuts down."
+
 # turtlebot3_gazebo の models を GZ_SIM_RESOURCE_PATH に追加 (上流 launch と同等)
 - append_env:
     name: GZ_SIM_RESOURCE_PATH
     value: "$(find-pkg-share turtlebot3_gazebo)/models"
+- append_env:
+    name: GZ_SIM_RESOURCE_PATH
+    value: "$(find-pkg-share mapoi_turtlebot3_example)/gazebo_models"
 
-# gz server (-r run, -s server only)
+# サーバーが先に終了した場合だけ、デモ全体の終了を要求する (#475)。
 - include:
-    file: "$(find-pkg-share ros_gz_sim)/launch/gz_sim.launch.py"
-    arg:
-      - {name: gz_args, value: "-r -s -v2 $(var world)"}
-      - {name: on_exit_shutdown, value: "true"}
-
-# gz GUI (-g GUI only). gazebo_gui:=false で headless
-# server と違い on_exit_shutdown=false にする (#294): GUI は描画環境 (X 接続 / GL) 依存で
-# 落ちうる。そこで launch 全体を道連れ停止させると、display 不調なだけで Nav2 / mapoi /
-# WebUI まで死に「Navigation unavailable」になる。GUI はベストエフォート扱いとし、GUI が
-# 落ちても nav バックエンドと WebUI は生存させる。物理サーバ (上の -s) 側は true 維持。
-- include:
-    file: "$(find-pkg-share ros_gz_sim)/launch/gz_sim.launch.py"
-    arg:
-      - {name: gz_args, value: "-g -v2"}
-      - {name: on_exit_shutdown, value: "false"}
-    if: $(var gazebo_gui)
+    file: "$(find-pkg-share mapoi_turtlebot3_example)/launch/gz_server.launch.py"
 
 # robot_state_publisher
 - include:

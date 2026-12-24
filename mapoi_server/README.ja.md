@@ -204,14 +204,18 @@ route 走行中に「ある waypoint に到達したので次へ進む」判定�
 | `nav2` (default) | Nav2 `FollowWaypoints` が `xy_goal_tolerance` で waypoint を進行。mapoi は radius observer (`EVENT_ENTER` 等を出すだけ) | `tolerance.xy` は `xy_goal_tolerance` **より大きく** 取る必要がある (Nav2 が radius に入る前に goal 判定で止まると ENTER が出ないため) |
 | `mapoi` | mapoi が 1 waypoint ずつ `NavigateToPose` を送り、**到達 = OR((`tolerance.xy` ∧ `tolerance.yaw`) ∨ Nav2 SUCCEEDED)** で次へ進める (#265) | `tolerance.xy < xy_goal_tolerance` が可能 (POI を小さくできる) |
 
+`nav2` モードで `stop_on_failure=false` の場合、未達の地点があっても Nav2 はルートの処理を続けます。`FollowWaypoints` の成功結果に `missed_waypoints` が 1 件以上含まれると、ブリッジは `mapoi/nav/status` に `aborted:<ルート名>` を配信し、ルート名と未達件数をログに残します。
+
 **`mapoi` モードの設計ポイント:**
 
-- **統一到達 (#265)**: route 中間 waypoint / 最終 goal / 単発 Go (`mapoi/nav/goal_pose_poi`) すべて **OR((`tolerance.xy` ∧ `tolerance.yaw`) ∨ Nav2 SUCCEEDED)** で判定する。robot が半径内かつ姿勢が `tolerance.yaw` 以内に自然に収まっていれば Nav2 完走を待たず即到達/前進 (snappy)、ずれていれば Nav2 の姿勢合わせ (SUCCEEDED) を待つ。radius 進入後にその場旋回して yaw が合うケースも毎 tick 再評価で拾う。`nav2` モードでは route も Go も従来通り Nav2 任せ。
+- **統一到達 (#265)**: route 中間 waypoint / 最終 goal / 単発 Go (`mapoi/nav/goal_pose_poi`) すべて **OR((`tolerance.xy` ∧ `tolerance.yaw`) ∨ Nav2 SUCCEEDED)** で判定する。robot が半径内かつ姿勢が `tolerance.yaw` 以内に収まればその時点で到達と判定し、ずれていれば Nav2 の姿勢合わせ (SUCCEEDED) を待つ。radius 進入後にその場旋回して yaw が合うケースも毎 tick 再評価で拾う。`nav2` モードでは route も Go も従来通り Nav2 任せ。
+- 現在の `NavigateToPose` のキャンセルを要求した場合、その結果が返ってから次の目標を送る (#470)。次の地点への進行、一時停止と再開、キャンセル直後の再投入、単発 Go とルートの切り替えに適用する。受理待ちの目標も受理され次第キャンセルする。アクションサーバーを見失った場合や目標 ID が不明と応答された場合は、後続の目標を破棄し、未完了の走行について `backend_unavailable` を通知する。Nav2 が復帰したら目標を再投入する。
 - **per-POI `tolerance.yaw` が「yaw を見るか」のつまみ**: 到達判定の角度差は `[0, π]` (最大 π ≈ 180°)。ただの通過点は `tolerance.yaw` を π 以上 (`3.1416` 等、デモ config の `basic_waypoint` と同値) にすれば完全に yaw 不問で fly-through。π 直下 (`3.14`) でも実質同等だが、真後ろ ±0.09° のごく狭い帯だけ radius 未到達になる (Nav2 SUCCEEDED が保険)。向きが要る点 (撮影・最終 goal 等) は小さくして姿勢を効かせる。`tolerance.yaw` を実効的に効かせるには (xy と同様) Nav2 の `yaw_goal_tolerance` を `tolerance.yaw` 以下まで下げる (OR の実効許容は緩い方になるため)。**注**: yaw 不問 (`tolerance.yaw >= π`) の POI は RViz/WebUI で扇形の代わりに塗りつぶし円が重ね描きされる (#267)。
 - **OR 到達 (スタック防止)**: `tolerance.xy`/`tolerance.yaw` を Nav2 の goal_checker より小さくしても、Nav2 SUCCEEDED を保険にすることで route が止まらない (AND だけだとデッドロックしうる)。
 - **実効到達半径を真に小さくするには Nav2 も寄せる**: OR の実効到達半径は「緩い方」になる。`tolerance.xy=0.15` でも Nav2 が `xy_goal_tolerance=0.25` で止まれば実効 0.25 のまま (ENTER も出ない)。POI を実際に小さくするには `param/<distro>/burger.yaml` の `goal_checker.xy_goal_tolerance` も `tolerance.xy` 以下まで下げる。
 - **landmark は対象外**: `landmark` は waypoint ではなく ENTER (音声等) トリガ半径なので本モードの進行判定に関与せず、半径は経路に掛かる程度に広いままでよい。
 - **pause waypoint**: 統一到達 (`tolerance.xy` ∧ `tolerance.yaw`) で auto-pause し、`mapoi/nav/resume` で次 waypoint へ進む。撮影で向きを問うなら `tolerance.yaw` を小さく、問わないなら大きく。
+- 到達前に `mapoi/nav/pause` で手動停止した場合は、最終地点も含め、`mapoi/nav/resume` で同じ地点に向かって走行を再開する。制動中に pause 地点に入り `EVENT_PAUSED` が発火した場合は、再開時に位置と向きを確認する。到達条件がそろえば同じ訪問中に再停止せず次の地点に進む。一度退出して再び訪れたときは通常どおり停止する。
 
 **demo (turtlebot3_example) で試す:**
 
@@ -270,7 +274,7 @@ demo は `mapoi` モード既定 (#263)。sample config (`turtlebot3_world/mapoi
 検知の前提:
 
 - TF lookup (`map` -> `base_link`) でロボット位置を取得（デフォルト 5Hz）
-- `pause` タグ付き POI では侵入時に走行を自動一時停止 (併せて `EVENT_PAUSED` を nav 停止後に publish)
+- `nav2` モードでは `pause` タグ付き POI への進入時に自動停止する。`mapoi` モードでは、前の目標の結果待ちや向きの調整中に再開タイマーが始まらないよう、現在の pause 地点に到達してから自動停止し、停止を検知すると `EVENT_PAUSED` を配信する。
 - `EVENT_PAUSED` は採用 controller が **navigation 停止中も cmd_vel = 0 を継続 publish** する前提 (Nav2 default の挙動)。controller が静止時に cmd_vel publish を止める実装の場合、`EVENT_PAUSED` は発火しません
 - マップ切替時は内部状態をリセットし、新しい POI リストで監視を再開
 - `RESUMED` 相当の event はありません (resume は client 側 request + `mapoi/nav/status` で観測可能)

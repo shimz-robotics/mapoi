@@ -6,8 +6,10 @@
 #endif
 
 #include <chrono>
+#include <cstdint>
 #include <vector>
 #include <memory>
+#include <optional>
 #include <string>
 #include <unordered_map>
 #include <unordered_set>
@@ -90,8 +92,17 @@ private:
   // 末尾を越えていれば route succeeded として終端処理する。NavigateToPose 不在なら
   // backend_unavailable で route を放棄。generation を増分して旧 callback を stale 化する。
   void send_current_waypoint_goal_();
+  // 単発 Go と route で同じ NavigateToPose を使う。切替時は旧 goal の終了を待つ (#470)。
+  void send_ntp_goal_(const std::string & target, bool allow_topic_fallback = false);
+  void stop_and_reset_mapoi_nav_();
+  void stop_mapoi_goal_();
+  rclcpp_action::Client<NavigateToPose>::CancelCallback mapoi_cancel_callback_(size_t generation);
+  void mapoi_goal_unavailable_(size_t generation);
+  void finish_stopped_mapoi_goal_(size_t generation);
+  void pause_mapoi_goal_();
+  void resume_manual_waypoint_();
   // 現 waypoint への到達確定時の遷移 (OR トリガ a: tolerance.xy 進入 / b: Nav2 SUCCEEDED 共通)。
-  //   - pause タグ POI: auto-pause を発火し進めない (resume で次へ)。
+  //   - pause タグ POI: auto-pause → index++ → resume まで次 waypoint の送信を保留。
   //   - それ以外: active goal を cancel (進入トリガ時) → index++ → 次 waypoint 送信。
   void on_waypoint_reached_();
 
@@ -137,6 +148,9 @@ private:
   // --- Pause / Resume state ---
   NavMode nav_mode_ = NavMode::IDLE;
   bool is_paused_ = false;
+  // PAUSED を受けて再開済みなら、同じ訪問中の姿勢合わせ後に再度自動停止しない。
+  enum class WaypointPause { NONE, MANUAL, RESUMED };
+  WaypointPause waypoint_pause_ = WaypointPause::NONE;
   geometry_msgs::msg::PoseStamped paused_goal_pose_;
   std::vector<geometry_msgs::msg::PoseStamped> current_route_waypoints_;
   uint32_t current_waypoint_index_ = 0;
@@ -149,7 +163,7 @@ private:
   //   - "mapoi": 到達 = OR((tolerance.xy ∧ tolerance.yaw) ∨ NavigateToPose SUCCEEDED) で
   //              統一 (#265)。route 中間 waypoint / 最終 goal / 単発 Go (GOAL モード) すべて
   //              同じ判定式。姿勢が tolerance.yaw 内に自然に収まっていれば Nav2 完走を待たず
-  //              即到達/前進 (snappy)、ずれていれば Nav2 の姿勢合わせ (SUCCEEDED) を待つ。
+  //              到達と判定し、ずれていれば Nav2 の姿勢合わせ (SUCCEEDED) を待つ。
   //              「yaw を見るか」は per-POI tolerance.yaw で表現 (通過点は大きく ≒ yaw 不問、
   //              厳密点は小さく)。tolerance.xy < xy_goal_tolerance も可能 (POI を小さくできる)。
   //              "nav2" モードでは route は Nav2 FollowWaypoints の xy_goal_tolerance 任せ、
@@ -158,8 +172,15 @@ private:
   // mapoi モードで進行中の route waypoint POI 列 (順序保持、landmarks は含まない)。
   // current_waypoint_index_ が指す POI へ NavigateToPose を送る。
   std::vector<mapoi_interfaces::msg::PointOfInterest> current_route_pois_;
-  // mapoi モードの現 route 名 (status publish / resume の再送 target に使う)。
-  std::string current_route_name_;
+  // mapoi モードで実行予定・実行中の POI 名 / route 名。終了通知後は空。
+  std::string mapoi_target_name_;
+  // NavigateToPose の送信から結果または拒否まで保持 (受理待ちを含む)。
+  // nav_attempt_generation_ と一致すれば走行中、異なれば旧 goal の終了待ち (#470)。
+  // 明示取消で IDLE にした後も、完了を通知するまで世代と対象名だけは参照する。
+  std::optional<size_t> mapoi_goal_generation_;
+  // goal_response_callback 内で次を送ると rclcpp_action の送信ロックを再取得してしまう。
+  // 停止後の受理拒否だけは次の tolerance_check_callback で処理する (#470)。
+  std::optional<size_t> rejected_goal_generation_;
 
   // active route の POI 名 set (waypoints + landmarks 両方を含む) (#143)。
   // route 受信 (on_route_received) で set、route 終端 / cancel / GOAL 切替で clear。
@@ -175,6 +196,12 @@ private:
   // 動く backend_status timer は nav state member に触らない (read-only な *_is_ready() のみ)
   // ため、mutex なしで読み書き OK。
   size_t nav_attempt_generation_ = 0;
+
+  // 指示の検索と応答も同じ MutuallyExclusive group で処理する (#477)。
+  // 走行中の action や同じ client での地図再読込には触れない。
+  std::optional<int64_t> pending_goal_lookup_;
+  std::optional<int64_t> pending_route_lookup_;
+  void discard_pending_lookups_();
 
   void reset_nav_state();
 
@@ -409,6 +436,10 @@ private:
   FRIEND_TEST(Nav2BridgeTestFixture, IsActiveRoutePoiTrueInRouteModeListedPoi);
   FRIEND_TEST(Nav2BridgeTestFixture, IsActiveRoutePoiFalseInRouteModeUnlistedPoi);
   FRIEND_TEST(Nav2BridgeNodeFixture, ResetNavStateClearsRouteContext);
+  FRIEND_TEST(Nav2BridgeTestFixture, LostNavigateToPoseServerInvalidatesActiveGoal);
+  FRIEND_TEST(Nav2BridgeNodeFixture, UnknownCancelResponseClearsOnlyTheLostGoal);
+  FRIEND_TEST(Nav2BridgeNodeFixture, UnknownWaypointResultPreventsResume);
+  FRIEND_TEST(Nav2BridgeTestFixture, FollowWaypointsResultStatus);
   FRIEND_TEST(Nav2BridgeNodeFixture, AutoResumeTimeoutDefaultDisabled);
   FRIEND_TEST(Nav2BridgeNodeFixture, AutoResumeTimeoutNegativeClampedToZero);
   FRIEND_TEST(Nav2BridgeNodeFixture, AutoResumeTimeoutNonFiniteClampedToZero);
