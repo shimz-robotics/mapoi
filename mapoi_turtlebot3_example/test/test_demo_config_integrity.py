@@ -82,6 +82,16 @@ def test_config_file_exists():
     assert CONFIG_PATH.is_file(), f"demo config が見つからない: {CONFIG_PATH}"
 
 
+def test_follow_path_cancel_timeout():
+    """取り消した FollowPath の結果を待てるように制御周期 2 回分を確保する (#481)。"""
+    source = Path(__file__).resolve().parents[1] / "param"
+    for distro, key in (("humble", "default_server_timeout"), ("jazzy", "default_cancel_timeout")):
+        params = yaml.safe_load((source / distro / "burger.yaml").read_text(encoding="utf-8"))
+        frequency = params["controller_server"]["ros__parameters"]["controller_frequency"]
+        timeout_ms = params["bt_navigator"]["ros__parameters"][key]
+        assert frequency > 0 and timeout_ms >= 2 * 1000 / frequency, distro
+
+
 def test_burger_scan_source_timeout():
     """5 Hz スキャンの実測間隔 0.236 秒を許容し、2 周期以内に失効する (#474)。"""
     path = Path(__file__).resolve().parents[1] / "param" / "jazzy" / "burger.yaml"

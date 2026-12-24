@@ -47,6 +47,8 @@ amcl:
 
 bt_navigator:
   ros__parameters:
+    # Wait up to two 10 Hz cycles for FollowPath to finish after cancellation (#481).
+    default_cancel_timeout: 200
     global_frame: map
     robot_base_frame: base_link
     transform_tolerance: 0.5
