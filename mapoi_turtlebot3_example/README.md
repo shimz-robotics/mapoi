@@ -15,14 +15,26 @@ sudo apt install ros-$ROS_DISTRO-mapoi-turtlebot3-example
 
 > Not yet available via apt for Humble on arm64 (upstream `turtlebot3` binaries are missing there). In that case, build from source ([CONTRIBUTING.md](../CONTRIBUTING.md#development-setup)) or use [Docker](../docs/docker.md).
 
-When building from source, resolve the dependencies with rosdep in your workspace:
+On **Lyrical (Ubuntu 26.04, amd64)**, [build from source](../CONTRIBUTING.md#development-setup) or [build the Docker demo locally](../docs/docker.md#build-from-source-with-docker-compose-for-developers). The bundled maps only need `turtlebot3_gazebo` and `turtlebot3_navigation2` from TurtleBot3. The following steps assume you have sourced ROS 2 and cloned mapoi under `src/`.
 
 ```sh
 # cd path/to/your_ws/
 rosdep install --from-paths src --ignore-src -r -y
+colcon build --symlink-install
+source install/setup.bash
 ```
 
 ## Quick start
+
+The default world uses the [bundled ground plane and sun](./gazebo_models/README.md). After installation, you can run the demo without a network connection or a prefilled Gazebo cache.
+
+The Web UI opens while Nav2 is starting. Wait for navigation to become available before sending a goal. The demo starts its navigation bridge when the Nav2 lifecycle manager reports that its nodes are active.
+
+If you restart the Web UI separately, it may briefly infer availability from subscriber counts until the first status message arrives. For scripts, wait for `navigation.backend_status.backend_ready` to be true in `/api/nav/status`.
+
+The launch file selects `param/$ROS_DISTRO/burger.yaml` from the installed package. For Jazzy and Lyrical, CMake installs [the same configuration](./param/jazzy/burger.yaml). Rebuild after editing it, or pass `params_file:=/absolute/path/to/your.yaml` to override the defaults.
+
+In the Jazzy and Lyrical Gazebo demos, the Burger publishes `/scan` at 5 Hz. The collision monitor allows 0.3 seconds between scans to accommodate small timing variations and stops the robot if the scans go stale. This setting applies only to the demo.
 
 ```sh
 export TURTLEBOT3_MODEL=burger
@@ -85,11 +97,19 @@ Individual control is also possible:
 | arg | default | effect |
 |---|---|---|
 | `rviz` | `true` | Whether to launch RViz2 |
-| `gazebo_gui` | `true` | Whether to launch the simulator GUI. Even with `false`, the server (Humble: `gzserver` / Jazzy: `gz sim -s`) still starts and physics simulation still runs |
+| `gazebo_gui` | `true` | Whether to launch the simulator GUI. The server still runs with `false` (`gzserver` on Humble, `gz sim -s` on Jazzy and Lyrical) |
 
-`gazebo_gui` works on both Humble (Gazebo Classic) and Jazzy (gz-sim). `turtlebot3_navigation.launch.yaml` selects between distro-specific wrappers (`gazebo_headless_aware.launch.yaml` / `gz_sim_headless_aware.launch.yaml`) based on `ROS_DISTRO`. `rviz:=false` works regardless of distro.
+`turtlebot3_navigation.launch.yaml` selects the Gazebo Classic wrapper on Humble and the gz-sim wrapper on Jazzy and Lyrical based on `ROS_DISTRO`. `rviz:=false` works on all three.
+
+### Stopping the demo
+
+Press Ctrl+C in the launch terminal. Closing just the Gazebo window leaves the simulator running. Humble and Jazzy run Nav2 nodes in separate processes. Lyrical uses a container for Nav2 and asks its lifecycle manager to shut down while Gazebo still publishes the simulation clock. RViz shares the demo's private lifecycle service name. If the simulator itself crashes, launch stops the demo, but it may have to force Nav2 to exit because the clock has stopped.
+
+On Lyrical, the demo keeps the selected Fast DDS or Cyclone DDS middleware library loaded in RViz until it exits. This avoids an intermittent crash during library unloading (see [ros2/rmw_implementation#301](https://github.com/ros2/rmw_implementation/issues/301)). The workaround only sets `LD_PRELOAD` for RViz and leaves an existing value untouched.
 
 ## Building a map (SLAM)
+
+These optional steps require `turtlebot3_cartographer` and `turtlebot3_teleop`. The Lyrical demo omits the `turtlebot3` metapackage because some Cartographer dependencies are unavailable as binaries. Use the bundled maps on Lyrical or run these steps in a Humble or Jazzy environment with both packages installed.
 
 ### 1. Launch the simulator
 

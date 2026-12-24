@@ -47,6 +47,8 @@ amcl:
 
 bt_navigator:
   ros__parameters:
+    # Wait up to two 10 Hz cycles for FollowPath to finish after cancellation (#481).
+    default_cancel_timeout: 200
     global_frame: map
     robot_base_frame: base_link
     transform_tolerance: 0.5
@@ -114,7 +116,7 @@ controller_server:
       stateful: true
       plugin: "nav2_controller::SimpleGoalChecker"
       xy_goal_tolerance: 0.25
-      yaw_goal_tolerance: 0.25
+      yaw_goal_tolerance: 0.10  # Match the demo goal's tolerance.yaw (#478).
     FollowPath:
       plugin: "dwb_core::DWBLocalPlanner"
       debug_trajectory_details: true
@@ -265,10 +267,8 @@ global_costmap:
         cost_scaling_factor: 5.0
       always_send_full_costmap: true
 
-map_server:
-  ros__parameters:
-    yaml_filename: "map.yaml"
-
+# map_server の yaml_filename は bringup の map 引数で指定する。
+# ここに相対パスを置くと個別起動の map_server で引数を上書きする (#475)。
 map_saver:
   ros__parameters:
     save_map_timeout: 5.0
@@ -409,7 +409,7 @@ collision_monitor:
         theta_max: 1.0
     observation_sources: ["scan"]
     scan:
-      source_timeout: 0.2
+      source_timeout: 0.3  # 5 Hz in Gazebo. Allow 1.5 scan periods (#474).
       type: "scan"
       topic: "/scan"
       enabled: true

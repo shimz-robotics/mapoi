@@ -45,13 +45,22 @@ Changed
   and Jazzy, with separate instructions for the Docker demo (#463–#466).
 * Shorten the POI descriptions in the TurtleBot3 sample maps and keep the
   test notes in YAML comments (#458). The example is excluded from the
-  initial Lyrical binary release pending its TurtleBot3 dependencies (#459).
+  initial Lyrical binary release (#459). The source and Docker demos can
+  navigate the bundled maps without installing Cartographer (#473).
 
 Fixed
 -----
 
 * Prevent a deadlock in the Nav2 bridge unit tests by shutting down the ROS
   context before destroying the test nodes (#462).
+* Keep the standalone WebUI editor separate from a running navigation
+  session when switching maps or saving edits (#471).
+* Resume at the pending waypoint, wait for the previous goal to finish
+  before sending a replacement, and discard stale lookup responses
+  (#469, #470, #477). Report missed waypoints as a route failure (#472).
+* Allow for scan timing variations in the Jazzy and Lyrical simulations,
+  match the sample goal's yaw tolerance, and shut down the demo cleanly
+  on Ctrl+C (#474, #475, #478).
 
 
 0.6.0 (2026-07-15)

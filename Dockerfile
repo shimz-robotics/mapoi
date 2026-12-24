@@ -12,7 +12,10 @@ ENV DEBIAN_FRONTEND=noninteractive
 # (docker-compose.yml の environment 参照)。host が cyclonedds を使っている場合に
 # librmw_cyclonedds_cpp.so がないと ROS node 起動失敗するため、両 RMW を image に含める。
 # fastrtps は ros-${ROS_DISTRO}-desktop-full に既定で含まれているので追加不要。
-RUN apt-get update && apt-get install -y --no-install-recommends \
+# Lyrical は base image と追加する Nav2 のメッセージ型サポートの ABI を揃える (#459, #473)。
+RUN apt-get update \
+ && if [ "${ROS_DISTRO}" = lyrical ]; then apt-get upgrade -y; fi \
+ && apt-get install -y --no-install-recommends \
     python3-pip \
     python3-colcon-common-extensions \
     python3-rosdep \
@@ -20,10 +23,12 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
     python3-pil \
     python3-yaml \
     ros-${ROS_DISTRO}-rmw-cyclonedds-cpp \
-    ros-${ROS_DISTRO}-turtlebot3 \
     ros-${ROS_DISTRO}-turtlebot3-gazebo \
     ros-${ROS_DISTRO}-turtlebot3-navigation2 \
     fonts-noto-cjk \
+ && if [ "${ROS_DISTRO}" != lyrical ]; then \
+      apt-get install -y --no-install-recommends ros-${ROS_DISTRO}-turtlebot3; \
+    fi \
  && rm -rf /var/lib/apt/lists/*
 
 # 非 root ユーザー（UID/GID はビルド引数でホストと合わせる）
@@ -89,4 +94,6 @@ RUN bash -lc "source /opt/ros/${ROS_DISTRO}/setup.bash \
  && rosdep install --from-paths src --ignore-src -r -y \
  && colcon build --symlink-install"
 
-CMD ["bash", "-lc", "source /opt/ros/${ROS_DISTRO}/setup.bash && source /ros2_ws/install/setup.bash && ros2 launch mapoi_turtlebot3_example turtlebot3_navigation.launch.yaml"]
+# docker compose stop でも端末の Ctrl+C と同じ launch の終了処理を通す (#475)。
+STOPSIGNAL SIGINT
+CMD ["bash", "-lc", "source /opt/ros/${ROS_DISTRO}/setup.bash && source /ros2_ws/install/setup.bash && exec ros2 launch mapoi_turtlebot3_example turtlebot3_navigation.launch.yaml"]

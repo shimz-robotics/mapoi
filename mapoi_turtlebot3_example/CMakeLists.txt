@@ -41,9 +41,11 @@ ament_auto_add_executable(camera_node
   src/camera_node.cpp
 )
 
-
+# Gazebo の Burger は Jazzy と Lyrical で同じ Nav2 設定を使う (#473, #474)。
+install(FILES param/jazzy/burger.yaml DESTINATION share/${PROJECT_NAME}/param/lyrical)
 install(
   DIRECTORY
+    gazebo_models
     launch
     maps
     param
@@ -54,10 +56,15 @@ install(
 if(BUILD_TESTING)
   find_package(ament_cmake_pytest REQUIRED)
 
-  # demo config (turtlebot3_world/mapoi_config.yaml) の幾何 / 不変量を pin する
-  # pure-python test (#236 medium #3 / #5)。ROS は不要 (yaml を読んで幾何計算するだけ)。
+  # 地図の幾何と Burger 用 Nav2 設定を検査する。ROS の起動は不要。
   ament_add_pytest_test(test_demo_config_integrity
     test/test_demo_config_integrity.py
+  )
+  ament_add_pytest_test(test_demo_shutdown
+    test/test_demo_shutdown.py
+  )
+  ament_add_pytest_test(test_demo_startup
+    test/test_demo_startup.py
   )
 endif()
 
