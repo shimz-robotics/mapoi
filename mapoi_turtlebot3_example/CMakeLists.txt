@@ -41,7 +41,8 @@ ament_auto_add_executable(camera_node
   src/camera_node.cpp
 )
 
-
+# Gazebo の Burger は Jazzy と Lyrical で同じ Nav2 設定を使う (#473, #474)。
+install(FILES param/jazzy/burger.yaml DESTINATION share/${PROJECT_NAME}/param/lyrical)
 install(
   DIRECTORY
     launch

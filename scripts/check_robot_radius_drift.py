@@ -27,7 +27,7 @@ REPO_ROOT = Path(__file__).resolve().parent.parent
 
 LAUNCH_YAML = REPO_ROOT / 'mapoi_turtlebot3_example' / 'launch' / 'turtlebot3_navigation.launch.yaml'
 NAV2_PARAM_DIR = REPO_ROOT / 'mapoi_turtlebot3_example' / 'param'
-DISTROS = ('humble', 'jazzy')
+DISTROS = ('humble', 'jazzy', 'lyrical')
 NAV2_YAML_NAME = 'burger.yaml'
 WEBUI_INCLUDE_TARGET = 'mapoi_webui'
 
@@ -111,7 +111,9 @@ def main() -> int:
     launch_value = to_float(f'launch ({LAUNCH_YAML.name})', launch_value_raw)
 
     for distro in DISTROS:
-        nav2_yaml = NAV2_PARAM_DIR / distro / NAV2_YAML_NAME
+        # CMake installs the same Burger configuration for Jazzy and Lyrical.
+        source = 'jazzy' if distro == 'lyrical' else distro
+        nav2_yaml = NAV2_PARAM_DIR / source / NAV2_YAML_NAME
         if not nav2_yaml.exists():
             issues.append(f'Nav2 yaml が存在しない: {nav2_yaml.relative_to(REPO_ROOT)}')
             continue
