@@ -310,9 +310,38 @@ void MapoiNav2Bridge::publish_rejected_status(const std::string & target)
   publish_nav_status("rejected", target);
 }
 
+void MapoiNav2Bridge::discard_pending_lookups_()
+{
+  // 対象のリクエストだけを client から外す。遅れて届いた応答では走行を始めない (#477)。
+  if (pending_goal_lookup_) {
+    pois_info_client_->remove_pending_request(*pending_goal_lookup_);
+    pending_goal_lookup_.reset();
+  }
+  if (pending_route_lookup_) {
+    route_client_->remove_pending_request(*pending_route_lookup_);
+    pending_route_lookup_.reset();
+  }
+}
+
 void MapoiNav2Bridge::mapoi_cancel_cb(const std_msgs::msg::String::SharedPtr msg)
 {
   (void)msg;
+  discard_pending_lookups_();
+  if (waypoint_arrival_mode_ == "mapoi" &&
+      (nav_mode_ == NavMode::ROUTE || mapoi_goal_generation_ || is_paused_)) {
+    // 受理待ち・終了待ち・pause 中でも後続指示を破棄し、旧結果で再開しない。
+    stop_mapoi_goal_();
+    if (mapoi_goal_generation_) {
+      // 進行とイベントを止める。取り消しの完了通知は実際の goal の終了後に出す。
+      nav_mode_ = NavMode::IDLE;
+      is_paused_ = false;
+      cancel_auto_resume_timer_();
+      return;
+    }
+    publish_nav_status("canceled", mapoi_target_name_);
+    reset_nav_state();
+    return;
+  }
   bool canceled = false;
   if (current_goal_handle_) {
     RCLCPP_INFO(this->get_logger(), "Canceling FollowWaypoints goal...");
@@ -334,13 +363,15 @@ void MapoiNav2Bridge::reset_nav_state()
 {
   nav_mode_ = NavMode::IDLE;
   is_paused_ = false;
+  waypoint_pause_ = WaypointPause::NONE;
   paused_goal_pose_ = geometry_msgs::msg::PoseStamped{};
   current_route_waypoints_.clear();
   paused_waypoints_.clear();
   current_waypoint_index_ = 0;
   // mapoi 主導モードの route 状態も clear (#243)。
   current_route_pois_.clear();
-  current_route_name_.clear();
+  mapoi_target_name_.clear();
+  mapoi_goal_generation_.reset();
   // active route POI set / per-POI 状態をここで clear (#143 / #220)。
   // route 終端 / cancel / failure 等で route が終わったあと、次回 route mode 開始時に
   // 「既に inside / paused 状態」のまま開始されて ENTER / PAUSED が発火しない、
@@ -416,25 +447,18 @@ void MapoiNav2Bridge::mapoi_pause_cb(const std_msgs::msg::String::SharedPtr msg)
     return;
   }
 
-  if (nav_mode_ == NavMode::GOAL && current_ntp_goal_handle_) {
+  if (waypoint_arrival_mode_ == "mapoi" &&
+      (nav_mode_ == NavMode::ROUTE || (nav_mode_ == NavMode::GOAL && mapoi_goal_generation_))) {
+    if (nav_mode_ == NavMode::ROUTE) {
+      waypoint_pause_ = WaypointPause::MANUAL;
+    }
+    pause_mapoi_goal_();
+
+  } else if (nav_mode_ == NavMode::GOAL && current_ntp_goal_handle_) {
     RCLCPP_INFO(this->get_logger(), "Pausing NavigateToPose goal.");
     nav_to_pose_client_->async_cancel_goal(current_ntp_goal_handle_);
     is_paused_ = true;
     publish_nav_status("paused", current_target_name_);
-
-  } else if (nav_mode_ == NavMode::ROUTE && waypoint_arrival_mode_ == "mapoi") {
-    // mapoi 主導モード (#243): 進行中の NavigateToPose waypoint goal を cancel して停止。
-    // FollowWaypoints の paused_waypoints_ slice は使わず、resume は index++ で次 waypoint を
-    // 送る。current_ntp_goal_handle_ は Nav2 SUCCEEDED 経由 pause で既に null のこともある。
-    RCLCPP_INFO(this->get_logger(),
-      "Pausing mapoi-driven route at waypoint[%u].", current_waypoint_index_);
-    if (current_ntp_goal_handle_) {
-      nav_to_pose_client_->async_cancel_goal(current_ntp_goal_handle_);
-    }
-    is_paused_ = true;
-    // mapoi モードの status target は route 名で統一する (waypoint goal の acceptance
-    // タイミングに依存する current_target_name_ ではなく current_route_name_ を使う)。
-    publish_nav_status("paused", current_route_name_);
 
   } else if (nav_mode_ == NavMode::ROUTE && current_goal_handle_) {
     uint32_t from = std::min(
@@ -475,48 +499,24 @@ void MapoiNav2Bridge::mapoi_resume_cb(const std_msgs::msg::String::SharedPtr msg
   // Resume の readiness check も即時判定に統一 (#198 review high): blocking wait は
   // single-thread executor で他 callback を止めるため避ける。1Hz backend_status timer で
   // readiness は維持されており、operator は ready 表示を見て resume を押す前提。
-  if (nav_mode_ == NavMode::GOAL) {
+  if (nav_mode_ == NavMode::GOAL ||
+      (nav_mode_ == NavMode::ROUTE && waypoint_arrival_mode_ == "mapoi")) {
+    const auto & target = waypoint_arrival_mode_ == "mapoi" ?
+      mapoi_target_name_ : current_target_name_;
     if (!nav_to_pose_client_->action_server_is_ready()) {
       RCLCPP_ERROR(this->get_logger(), "NavigateToPose action server not available for resume.");
       is_paused_ = true;
-      publish_nav_status("backend_unavailable", current_target_name_);
+      publish_nav_status("backend_unavailable", target);
       return;
     }
-    RCLCPP_INFO(this->get_logger(), "Resuming NavigateToPose goal.");
-
-    auto goal_msg = NavigateToPose::Goal();
-    goal_msg.pose = paused_goal_pose_;
-
-    auto send_goal_options = rclcpp_action::Client<NavigateToPose>::SendGoalOptions();
-    // resume: pause 直前と同じ active nav の継続だが、resume 自体は別 action attempt なので
-    // generation を進めて pre-pause cancel result を stale 化する (Codex review #147 round 3 high)。
-    // 新 navigation が割り込んできた場合の stale 判定もこの increment で同時に成立する。
-    const size_t resumed_generation = ++nav_attempt_generation_;
-    send_goal_options.goal_response_callback =
-      [this, target = current_target_name_, resumed_generation](const GoalHandleNavigateToPose::SharedPtr & h) {
-        this->ntp_goal_response_callback(target, resumed_generation, h);
-      };
-    send_goal_options.result_callback =
-      [this, target = current_target_name_, resumed_generation](const GoalHandleNavigateToPose::WrappedResult & r) {
-        this->ntp_result_callback(target, resumed_generation, r);
-      };
-
-    nav_to_pose_client_->async_send_goal(goal_msg, send_goal_options);
-
-  } else if (nav_mode_ == NavMode::ROUTE && waypoint_arrival_mode_ == "mapoi") {
-    // mapoi 主導モード (#243): pause は「現 waypoint に到達して停止」なので、resume は
-    // 次 waypoint へ進める (index++ → send)。最終 waypoint で pause していた場合は index が
-    // 末尾を越え、send_current_waypoint_goal_ が route succeeded を publish する。
-    if (!nav_to_pose_client_->action_server_is_ready()) {
-      RCLCPP_ERROR(this->get_logger(), "NavigateToPose action server not available for resume.");
-      is_paused_ = true;
-      publish_nav_status("backend_unavailable", current_route_name_);
-      return;
+    if (nav_mode_ == NavMode::GOAL) {
+      send_ntp_goal_(target);
+    } else {
+      resume_manual_waypoint_();
+      RCLCPP_INFO(this->get_logger(),
+        "Resuming mapoi-driven route at waypoint[%u].", current_waypoint_index_);
+      send_current_waypoint_goal_();
     }
-    RCLCPP_INFO(this->get_logger(),
-      "Resuming mapoi-driven route: advancing from waypoint[%u].", current_waypoint_index_);
-    ++current_waypoint_index_;
-    send_current_waypoint_goal_();
 
   } else if (nav_mode_ == NavMode::ROUTE) {
     if (paused_waypoints_.empty()) {
@@ -640,6 +640,17 @@ void MapoiNav2Bridge::rebuild_event_pois()
 
 void MapoiNav2Bridge::tolerance_check_callback()
 {
+  if (rejected_goal_generation_) {
+    finish_stopped_mapoi_goal_(*rejected_goal_generation_);
+    rejected_goal_generation_.reset();
+  }
+  // #470: Nav2 が消失したら実行中・受理待ち・終了待ちのいずれも破棄する。
+  // TF も停止し得るので lookup より前に、走行 callback と同じ group で確認する。
+  if (mapoi_goal_generation_ && !nav_to_pose_client_->action_server_is_ready()) {
+    mapoi_goal_unavailable_(*mapoi_goal_generation_);
+    return;
+  }
+
   if (!system_tags_loaded_) {
     fetch_system_tags();
     return;
@@ -707,10 +718,12 @@ void MapoiNav2Bridge::tolerance_check_callback()
     // !is_paused_ を含める: arrival は level 判定 (毎 tick) なので、pause 中に (xy ∧ yaw) を
     // 満たすと on_waypoint_reached_ が誤って次へ進めてしまう (特に非 pause waypoint で外部
     // pause された場合)。GOAL の goal_mode と同じく paused 中は arrival を抑止する。
-    const bool mapoi_mode =
-      (waypoint_arrival_mode_ == "mapoi" && nav_mode_ == NavMode::ROUTE && !is_paused_);
+    // 旧 goal 終了待ちの間は、未送信の次 waypoint に到達したと判定しない (#470)。
+    const bool mapoi_route = waypoint_arrival_mode_ == "mapoi" && nav_mode_ == NavMode::ROUTE;
+    const bool mapoi_mode = mapoi_route && !is_paused_ &&
+      mapoi_goal_generation_ == nav_attempt_generation_;
     std::string mapoi_target_wp_name;
-    if (mapoi_mode && current_waypoint_index_ < current_route_pois_.size()) {
+    if (mapoi_route && current_waypoint_index_ < current_route_pois_.size()) {
       mapoi_target_wp_name = current_route_pois_[current_waypoint_index_].name;
     }
 
@@ -787,6 +800,9 @@ void MapoiNav2Bridge::tolerance_check_callback()
         poi_inside_state_[poi.name] = false;
         // PAUSED 発火済 flag も EXIT で reset (#220 lifecycle: ENTER → [PAUSED] → EXIT)
         poi_paused_published_[poi.name] = false;
+        if (waypoint_pause_ == WaypointPause::RESUMED && poi.name == mapoi_target_wp_name) {
+          waypoint_pause_ = WaypointPause::NONE;
+        }
         mapoi_interfaces::msg::PoiEvent event;
         event.event_type = mapoi_interfaces::msg::PoiEvent::EVENT_EXIT;
         event.poi = poi;
@@ -802,6 +818,10 @@ void MapoiNav2Bridge::tolerance_check_callback()
       if (!is_pause_poi) continue;
       if (!zero_velocity_dwelled) continue;
       if (poi_paused_published_[poi.name]) continue;
+      // 旧 goal の結果待ちや姿勢合わせ中に現 waypoint の PAUSED を消費すると、
+      // 自動停止より先に resume / timeout が届き、停止後に再開できなくなる (#469)。
+      if (mapoi_route && !is_paused_ && poi.name == mapoi_target_wp_name &&
+          !route_waypoint_arrival) continue;
       poi_paused_published_[poi.name] = true;
       mapoi_interfaces::msg::PoiEvent event;
       event.event_type = mapoi_interfaces::msg::PoiEvent::EVENT_PAUSED;
@@ -831,9 +851,6 @@ void MapoiNav2Bridge::tolerance_check_callback()
     schedule_auto_resume_(paused_event_poi);
   }
 
-  // mapoi 主導モード (#243): 現 waypoint の tolerance.xy 到達で次 waypoint へ進む。
-  // pause トリガの後に置く: pause waypoint の場合は上で is_paused_ が立ち、
-  // on_waypoint_reached_ は pause 判定で進めず resume を待つ (= 二重に進めない)。
   // 統一到達 (#265): route 現 waypoint が (tolerance.xy ∧ tolerance.yaw) に到達 → 次へ進む
   // (pause waypoint なら on_waypoint_reached_ が pause を起こす)。
   if (route_waypoint_arrival) {

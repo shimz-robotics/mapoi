@@ -25,6 +25,8 @@ import launch_testing.actions
 import launch_testing.markers
 
 import rclpy
+from mapoi_interfaces.msg import PointOfInterest
+from mapoi_interfaces.srv import GetPoisInfo, GetRoutePois
 from rclpy.qos import QoSDurabilityPolicy, QoSHistoryPolicy, QoSProfile, QoSReliabilityPolicy
 from std_msgs.msg import String
 
@@ -128,3 +130,46 @@ class TestNavStatusServiceUnavailable(unittest.TestCase):
         self.assertTrue(
             self._wait_for_nav_status('rejected:route_a'),
             'get_route_pois service 未 ready で status が publish されない (#355 regression)')
+
+    def test_service_replies_after_cancel_or_replacement_are_ignored(self, proc_output):
+        """検索中に取り消した Go と、別の Go で置き換えたルートを送信しない (#477)。"""
+        cancel = self.node.create_publisher(String, 'mapoi/nav/cancel', 1)
+        self.addCleanup(self.node.destroy_publisher, cancel)
+        self.assertTrue(self._wait_for_subscriber('mapoi/nav/cancel'))
+        self.assertTrue(self._wait_for_subscriber('mapoi/nav/route'))
+        requests = []
+
+        # bridge が割り込みを処理するまで応答を保留し、順序を固定する。
+        def lookup_goal(request, response):
+            if not requests:
+                cancel.publish(String(data='cancel'))
+                proc_output.assertWaitFor('No active navigation goal to cancel.', timeout=5)
+            requests.append('goal')
+            response.pois_list = [PointOfInterest(name='first'), PointOfInterest(name='last')]
+            return response
+
+        def lookup_route(request, response):
+            self.goal_pub.publish(String(data='last'))
+            proc_output.assertWaitFor('Received POI name for goal pose: last', timeout=5)
+            requests.append('route')
+            response.success = True
+            response.pois_list = [PointOfInterest(name='waypoint')]
+            return response
+
+        for srv, name, callback in (
+                (GetPoisInfo, 'mapoi/get_pois_info', lookup_goal),
+                (GetRoutePois, 'mapoi/get_route_pois', lookup_route)):
+            service = self.node.create_service(srv, name, callback)
+            self.addCleanup(self.node.destroy_service, service)
+
+        self.goal_pub.publish(String(data='first'))
+        deadline = time.monotonic() + self.NAV_STATUS_WAIT_TIMEOUT
+        while not requests and time.monotonic() < deadline:
+            rclpy.spin_once(self.node, timeout_sec=0.1)
+        self.assertEqual(requests, ['goal'])
+        self.route_pub.publish(String(data='route_a'))
+        # この fixture には Nav2 がない。送信を試みた対象だけ backend_unavailable になる。
+        self.assertTrue(self._wait_for_nav_status('backend_unavailable:last'))
+        self._spin_for(0.3)
+        self.assertEqual(requests, ['goal', 'route', 'goal'])
+        self.assertEqual(self.received_nav_status, ['backend_unavailable:last'])

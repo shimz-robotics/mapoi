@@ -38,6 +38,7 @@ void MapoiNav2Bridge::mapoi_switch_map_cb(const std_msgs::msg::String::SharedPtr
     return;
   }
   RCLCPP_INFO(this->get_logger(), "Received map switch request: %s", map_name.c_str());
+  discard_pending_lookups_();
 
   if (current_goal_handle_) {
     action_client_->async_cancel_goal(current_goal_handle_);

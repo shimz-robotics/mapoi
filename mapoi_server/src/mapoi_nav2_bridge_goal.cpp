@@ -19,6 +19,7 @@ using namespace std::chrono_literals;
 
 void MapoiNav2Bridge::mapoi_goal_pose_poi_cb(const std_msgs::msg::String::SharedPtr msg)
 {
+  discard_pending_lookups_();
   std::string poi_name = msg->data;
   RCLCPP_INFO(this->get_logger(), "Received POI name for goal pose: %s", poi_name.c_str());
   // #220 で RESUMED event は撤去 (resume は client request + status topic で観測可能)。
@@ -35,8 +36,9 @@ void MapoiNav2Bridge::mapoi_goal_pose_poi_cb(const std_msgs::msg::String::Shared
     return;
   }
   auto request = std::make_shared<mapoi_interfaces::srv::GetPoisInfo::Request>();
-  pois_info_client_->async_send_request(
+  const auto lookup = pois_info_client_->async_send_request(
     request, [this, poi_name](rclcpp::Client<mapoi_interfaces::srv::GetPoisInfo>::SharedFuture future) {
+      pending_goal_lookup_.reset();
       auto result = future.get();
       if (!result) {
         RCLCPP_ERROR(this->get_logger(), "Failed to get POI info for goal navigation.");
@@ -64,64 +66,24 @@ void MapoiNav2Bridge::mapoi_goal_pose_poi_cb(const std_msgs::msg::String::Shared
           goal_pose.header.stamp = this->now();
           goal_pose.pose = poi.pose;
 
-          // GOAL 切替時の state 更新と generation 増分は action 利用可否に関わらず先に行う
-          // (Codex review #147 round 2 / round 3 high): fallback (topic publish) でも nav_mode_
-          // / generation を進めないと、ROUTE/GOAL A の遅延 callback が fallback GOAL B の state を
-          // 上書きする経路が残る。
-          paused_goal_pose_ = goal_pose;
-          nav_mode_ = NavMode::GOAL;
-          is_paused_ = false;
-          // 直前まで ROUTE モードだった場合に備えて active route POI set を clear (#143)。
-          // GOAL モードでは route POI 限定の pause 発火 logic を走らせない。
-          {
+          if (waypoint_arrival_mode_ == "mapoi") {
+            stop_and_reset_mapoi_nav_();
+            mapoi_target_name_ = poi_name;
+          } else {
             std::lock_guard<std::mutex> lock(data_mutex_);
             current_route_poi_names_.clear();
           }
-          const size_t my_generation = ++nav_attempt_generation_;
-
-          // Use NavigateToPose action client for result feedback.
-          // Nav2 action 不在時は `goal_pose` topic への fallback を試みる (古い simple navigation 構成との互換性)。
-          // ただし topic にも subscriber が居なければ backend_unavailable として WebUI / panel に通知する (#198)。
-          // 旧実装の blocking `wait_for_action_server(timeout)` は single-thread executor で
-          // cmd_vel / tolerance_check 等の他 callback を止めるため、即時判定に変更 (#198 review high)。
-          // backend_status timer が 1Hz で readiness を更新しているので、別途 wait は不要。
-          if (!this->nav_to_pose_client_->action_server_is_ready()) {
-            if (nav2_goal_pose_pub_->get_subscription_count() == 0) {
-              RCLCPP_ERROR(this->get_logger(),
-                "Neither NavigateToPose action nor /goal_pose subscriber available; aborting GOAL '%s'.",
-                poi_name.c_str());
-              publish_nav_status("backend_unavailable", poi_name);
-              reset_nav_state();
-              return;
-            }
-            RCLCPP_WARN(this->get_logger(), "NavigateToPose action not available, falling back to topic");
-            nav2_goal_pose_pub_->publish(goal_pose);
-            return;
-          }
-
-          auto goal_msg = NavigateToPose::Goal();
-          goal_msg.pose = goal_pose;
-
-          auto send_goal_options = rclcpp_action::Client<NavigateToPose>::SendGoalOptions();
-          // target + generation を lambda capture で bind し、callback が goal 固有 + stale 判定で
-          // publish_nav_status / state 更新を呼べるようにする (#104 / #147)。
-          send_goal_options.goal_response_callback =
-            [this, target = poi_name, my_generation](const GoalHandleNavigateToPose::SharedPtr & h) {
-              this->ntp_goal_response_callback(target, my_generation, h);
-            };
-          send_goal_options.result_callback =
-            [this, target = poi_name, my_generation](const GoalHandleNavigateToPose::WrappedResult & r) {
-              this->ntp_result_callback(target, my_generation, r);
-            };
-
-          this->nav_to_pose_client_->async_send_goal(goal_msg, send_goal_options);
-          RCLCPP_INFO(this->get_logger(), "Sent NavigateToPose goal from POI: %s", poi_name.c_str());
+          paused_goal_pose_ = goal_pose;
+          nav_mode_ = NavMode::GOAL;
+          is_paused_ = false;
+          send_ntp_goal_(poi_name, true);
           return;
         }
       }
       RCLCPP_WARN(this->get_logger(), "POI named '%s' not found!", poi_name.c_str());
       publish_rejected_status(poi_name);
     });
+  pending_goal_lookup_ = lookup.request_id;
 }
 
 bool MapoiNav2Bridge::has_landmark_tag(const mapoi_interfaces::msg::PointOfInterest & poi)
@@ -134,20 +96,86 @@ bool MapoiNav2Bridge::has_landmark_tag(const mapoi_interfaces::msg::PointOfInter
   return false;
 }
 
-void MapoiNav2Bridge::on_goal_radius_arrival_()
+void MapoiNav2Bridge::send_ntp_goal_(const std::string & target, bool allow_topic_fallback)
 {
-  // GOAL モード (#261): 単発 Go が POI tolerance.xy + yaw に到達 (OR トリガ a)。進行中の
-  // NavigateToPose goal を cancel して succeeded で完了する。cancel に伴う CANCELED result が
-  // ntp_result_callback で "canceled" を publish して "succeeded" を上書きしないよう、先に
-  // generation を進めて cancel result を stale 化する (同 callback group で直列化されるので
-  // increment → cancel → (後で) stale result の順序が保証される)。
-  const std::string target = current_target_name_;
+  // 旧 goal が終端に達したら finish_stopped_mapoi_goal_ が最新の指示だけを送る。
+  if (mapoi_goal_generation_) {
+    return;
+  }
+
+  // topic fallback も含めて旧 callback を無効にする (#147)。
+  const auto generation = ++nav_attempt_generation_;
+  if (!nav_to_pose_client_->action_server_is_ready()) {
+    if (allow_topic_fallback && nav2_goal_pose_pub_->get_subscription_count() > 0) {
+      RCLCPP_WARN(this->get_logger(), "NavigateToPose action not available, falling back to topic");
+      nav2_goal_pose_pub_->publish(paused_goal_pose_);
+    } else {
+      RCLCPP_ERROR(this->get_logger(),
+        "NavigateToPose action server not available for '%s'.", target.c_str());
+      publish_nav_status("backend_unavailable", target);
+      reset_nav_state();
+    }
+    return;
+  }
+
+  if (waypoint_arrival_mode_ == "mapoi") {
+    mapoi_goal_generation_ = generation;
+  }
+  auto goal = NavigateToPose::Goal();
+  goal.pose = paused_goal_pose_;
+  goal.pose.header.stamp = this->now();
+  auto options = rclcpp_action::Client<NavigateToPose>::SendGoalOptions();
+  options.goal_response_callback =
+    [this, target, generation](const GoalHandleNavigateToPose::SharedPtr & h) {
+      ntp_goal_response_callback(target, generation, h);
+    };
+  options.result_callback =
+    [this, target, generation](const GoalHandleNavigateToPose::WrappedResult & r) {
+      ntp_result_callback(target, generation, r);
+    };
+  nav_to_pose_client_->async_send_goal(goal, options);
+}
+
+void MapoiNav2Bridge::stop_and_reset_mapoi_nav_()
+{
+  // 直接切替・cancel 直後の再投入でも旧 goal の終了待ちだけは引き継ぐ (#470)。
+  stop_mapoi_goal_();
+  const auto stopping_goal = mapoi_goal_generation_;
+  reset_nav_state();
+  mapoi_goal_generation_ = stopping_goal;
+}
+
+rclcpp_action::Client<MapoiNav2Bridge::NavigateToPose>::CancelCallback
+MapoiNav2Bridge::mapoi_cancel_callback_(size_t generation)
+{
+  return [this, generation](const auto & response) {
+    // 短い Nav2 再起動では readiness の変化を観測できず、旧 goal の結果も届かない。
+    if (response->return_code == response->ERROR_UNKNOWN_GOAL_ID) {
+      mapoi_goal_unavailable_(generation);
+    }
+  };
+}
+
+void MapoiNav2Bridge::mapoi_goal_unavailable_(size_t generation)
+{
+  if (mapoi_goal_generation_ != generation) {
+    return;  // 正規の result が先着し、既に次の goal へ進んだ。
+  }
+  // 旧 callback を無効化し、復旧後も明示的な再指示まで自動で走行を始めない。
+  discard_pending_lookups_();
   ++nav_attempt_generation_;
-  if (current_ntp_goal_handle_) {
-    nav_to_pose_client_->async_cancel_goal(current_ntp_goal_handle_);
-    current_ntp_goal_handle_.reset();
+  current_ntp_goal_handle_.reset();
+  if (!mapoi_target_name_.empty()) {
+    publish_nav_status("backend_unavailable", mapoi_target_name_);
   }
   reset_nav_state();
+}
+
+void MapoiNav2Bridge::on_goal_radius_arrival_()
+{
+  // #261: 単発 Go の到達は即時通知。旧 goal が終了するまで次の送信は保留する。
+  const std::string target = current_target_name_;
+  stop_and_reset_mapoi_nav_();
   publish_nav_status("succeeded", target);
   RCLCPP_INFO(this->get_logger(),
     "GOAL '%s' reached by tolerance.xy + yaw (mapoi-driven); completed.", target.c_str());
@@ -160,12 +188,24 @@ void MapoiNav2Bridge::ntp_goal_response_callback(std::string target, size_t nav_
   // 受理後に届く race を防ぐ。
   if (nav_generation != nav_attempt_generation_) {
     RCLCPP_INFO(this->get_logger(),
-      "Stale NavigateToPose goal response for '%s' (gen=%zu, current=%zu); ignoring.",
+      "Stale NavigateToPose goal response for '%s' (gen=%zu, current=%zu).",
       target.c_str(), nav_generation, nav_attempt_generation_);
+    if (goal_handle && waypoint_arrival_mode_ == "mapoi") {
+      // 停止時には未受理だった goal が遅れて走り出さないようにする (#470)。
+      nav_to_pose_client_->async_cancel_goal(goal_handle, mapoi_cancel_callback_(nav_generation));
+    } else if (mapoi_goal_generation_ == nav_generation) {
+      // 拒否には result が来ない。ここは rclcpp_action の goal_requests_mutex 内なので、
+      // 後続 goal の送信を伴う終了処理は次の timer callback に渡す (#470)。
+      rejected_goal_generation_ = nav_generation;
+    }
     return;
   }
   if (!goal_handle) {
     RCLCPP_ERROR(this->get_logger(), "NavigateToPose goal was rejected by server");
+    if (mapoi_goal_generation_ == nav_generation) {
+      reset_nav_state();
+      publish_nav_status("aborted", target);
+    }
   } else {
     current_ntp_goal_handle_ = goal_handle;
     // Acceptance 確定時に current_target_name_ を更新 (pause / resume 用)。
@@ -178,23 +218,38 @@ void MapoiNav2Bridge::ntp_goal_response_callback(std::string target, size_t nav_
 void MapoiNav2Bridge::ntp_result_callback(std::string target, size_t nav_generation,
                                             const GoalHandleNavigateToPose::WrappedResult & result)
 {
+  if (mapoi_goal_generation_ == nav_generation &&
+      result.code == rclcpp_action::ResultCode::UNKNOWN) {
+    // サーバーが goal を認識できず終了を確認できない。後続は送らない (#470)。
+    discard_pending_lookups_();
+    RCLCPP_ERROR(this->get_logger(),
+      "Unknown NavigateToPose result for '%s'; aborting navigation '%s'.",
+      target.c_str(), mapoi_target_name_.c_str());
+    current_ntp_goal_handle_.reset();
+    if (!mapoi_target_name_.empty()) {
+      publish_nav_status("aborted", mapoi_target_name_);
+    }
+    reset_nav_state();
+    return;
+  }
   // stale check (Codex review #147 round 2 high): GOAL A の result が新 navigation 受理後に
   // 届くと、新 nav の current_route_poi_names_ / current_ntp_goal_handle_ が消える race を防ぐ。
   if (nav_generation != nav_attempt_generation_) {
     RCLCPP_INFO(this->get_logger(),
-      "Stale NavigateToPose result for '%s' (gen=%zu, current=%zu); ignoring.",
+      "Stale NavigateToPose result for '%s' (gen=%zu, current=%zu).",
       target.c_str(), nav_generation, nav_attempt_generation_);
+    finish_stopped_mapoi_goal_(nav_generation);
     return;
   }
   current_ntp_goal_handle_.reset();
+  mapoi_goal_generation_.reset();
   // bound target を使う (#104 race fix)。
   switch (result.code) {
     case rclcpp_action::ResultCode::SUCCEEDED:
       if (nav_mode_ == NavMode::ROUTE && waypoint_arrival_mode_ == "mapoi") {
         // mapoi 主導 route (#243): Nav2 が現 waypoint に到達 (OR トリガ b)。次 waypoint へ
         // 進む。最終 goal の場合は on_waypoint_reached_ → send_current_waypoint_goal_ が
-        // index 末尾検出で route succeeded を publish する。最終 goal だけは tolerance.xy
-        // 進入では進めず、この SUCCEEDED (yaw 厳密着地込み) を待つ設計。
+        // index 末尾検出で route succeeded を publish する。
         RCLCPP_INFO(this->get_logger(),
           "NavigateToPose SUCCEEDED at route waypoint[%u] (mapoi-driven).",
           current_waypoint_index_);
