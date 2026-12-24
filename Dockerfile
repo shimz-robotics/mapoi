@@ -94,4 +94,6 @@ RUN bash -lc "source /opt/ros/${ROS_DISTRO}/setup.bash \
  && rosdep install --from-paths src --ignore-src -r -y \
  && colcon build --symlink-install"
 
-CMD ["bash", "-lc", "source /opt/ros/${ROS_DISTRO}/setup.bash && source /ros2_ws/install/setup.bash && ros2 launch mapoi_turtlebot3_example turtlebot3_navigation.launch.yaml"]
+# docker compose stop でも端末の Ctrl+C と同じ launch の終了処理を通す (#475)。
+STOPSIGNAL SIGINT
+CMD ["bash", "-lc", "source /opt/ros/${ROS_DISTRO}/setup.bash && source /ros2_ws/install/setup.bash && exec ros2 launch mapoi_turtlebot3_example turtlebot3_navigation.launch.yaml"]

@@ -23,6 +23,7 @@ launch:
     file: "$(find-pkg-share gazebo_ros)/launch/gzserver.launch.py"
     arg:
       - {name: world, value: "$(var world)"}
+      - {name: server_required, value: "true"}
 
 # gzclient (conditional)
 - include:

@@ -265,10 +265,8 @@ global_costmap:
         cost_scaling_factor: 5.0
       always_send_full_costmap: true
 
-map_server:
-  ros__parameters:
-    yaml_filename: "map.yaml"
-
+# map_server の yaml_filename は bringup の map 引数で指定する。
+# ここに相対パスを置くと個別起動の map_server で引数を上書きする (#475)。
 map_saver:
   ros__parameters:
     save_map_timeout: 5.0
