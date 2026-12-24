@@ -9,7 +9,10 @@ srv 側の rename は C++ の再コンパイルで検知されるが、REST key 
 `_FakeNode` に bind し、`_call_service_sync` を差し替えて service 応答を偽装する。
 """
 import unittest
+from pathlib import Path
 from types import SimpleNamespace
+
+import yaml
 
 from mapoi_webui.mapoi_webui_node import MapoiWebNode
 
@@ -66,6 +69,25 @@ class TestApiUrlRouting(unittest.TestCase):
         for old, new in self._RENAMES.items():
             self.assertIn(new, rules, f'renamed URL {new} not registered')
             self.assertNotIn(old, rules, f'old URL {old} still registered (#340 no-alias policy)')
+
+
+class TestEditorLaunch(unittest.TestCase):
+
+    def test_editor_isolates_initial_pose_and_services(self):
+        """地図の選択で走行側に初期位置を送らず、編集用 server に接続する (#471)。"""
+        path = Path(__file__).resolve().parents[1] / 'launch' / 'mapoi_editor.launch.yaml'
+        launch = yaml.safe_load(path.read_text(encoding='utf-8'))['launch']
+        actions = [action for action in launch if 'arg' not in action]
+        self.assertEqual(len(actions), 1)
+        namespace, *nodes = actions[0]['group']
+        self.assertEqual(namespace, {'push_ros_namespace': {'namespace': 'mapoi_editor'}})
+        includes = {Path(node['include']['file']).name: node['include'] for node in nodes}
+        self.assertIn('mapoi_webui.launch.yaml', includes)
+        bringup = includes['mapoi_bringup.launch.yaml']
+        args = {arg['name']: arg['value'] for arg in bringup['arg']}
+        self.assertEqual(args['with_amcl_localization_bridge'], 'false')
+        self.assertEqual(args['with_nav2_bridge'], 'false')
+        self.assertEqual(args['simulator'], 'none')
 
 
 class TestApiSelectMap(unittest.TestCase):
