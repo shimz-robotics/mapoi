@@ -15,7 +15,7 @@ sudo apt install ros-$ROS_DISTRO-mapoi-turtlebot3-example
 
 > Not yet available via apt for Humble on arm64 (upstream `turtlebot3` binaries are missing there). In that case, build from source ([CONTRIBUTING.md](../CONTRIBUTING.md#development-setup)) or use [Docker](../docs/docker.md).
 
-On **Lyrical (Ubuntu 26.04, amd64)**, [build from source](../CONTRIBUTING.md#development-setup) or [build the Docker demo locally](../docs/docker.md#build-from-source-with-docker-compose-for-developers). The bundled maps only need `turtlebot3_gazebo` and `turtlebot3_navigation2` from TurtleBot3. The following steps assume you have sourced ROS 2 and cloned mapoi under `src/`.
+On **Lyrical (Ubuntu 26.04, amd64)**, [run the Docker image](../docs/docker.md#lyrical-gz-sim) or [build from source](../CONTRIBUTING.md#development-setup). The bundled maps only need `turtlebot3_gazebo` and `turtlebot3_navigation2` from TurtleBot3. The following steps assume you have sourced ROS 2 and cloned mapoi under `src/`.
 
 ```sh
 # cd path/to/your_ws/

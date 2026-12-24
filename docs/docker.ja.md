@@ -28,6 +28,10 @@ docker run --rm -it --network host --ipc host \
   ghcr.io/shimz-robotics/mapoi:jazzy
 ```
 
+### Lyrical (gz-sim)
+
+Linux（amd64）では上の Jazzy のコマンドのイメージ名を `ghcr.io/shimz-robotics/mapoi:lyrical` に置き換えてください。同梱地図で Burger デモが起動します。Web UI で `tutorial_01_basic` を実行し、`basic_waypoint` を経由して `goal` に着けば成功です。
+
 ### Humble (Gazebo Classic、Classic は EoL 2025-01)
 
 ```sh
@@ -52,11 +56,13 @@ X11 接続が拒否される場合は `xhost +local:` を試してください�
 
 | タグ | 説明 |
 | --- | --- |
-| `latest` | 推奨版 (`jazzy` と同一、primary distro) |
+| `latest` | 推奨版。`main` の Jazzy ビルドだけが更新します。 |
 | `jazzy` | ROS 2 Jazzy + gz-sim (Gazebo Harmonic)、primary distro |
+| `lyrical` | ROS 2 Lyrical + gz-sim。`main` からビルドします。 |
 | `humble` | ROS 2 Humble + Gazebo Classic、Humble 環境向け継続提供 (Gazebo Classic は 2025-01 に EoL 済、ROS 2 Humble 自体は 2027-05 まで。新規プロジェクトでは Jazzy + gz-sim 推奨) |
 | `vX.Y.Z` | リリースタグ版 (primary distro: jazzy) |
 | `vX.Y.Z-jazzy` | リリースタグ版の jazzy ビルド |
+| `vX.Y.Z-lyrical` | リリースタグ版の Lyrical ビルド（`v0.6.1-lyrical` から） |
 | `vX.Y.Z-humble` | リリースタグ版の humble ビルド |
 
 中身の ROS 2 バージョンは `docker inspect ghcr.io/shimz-robotics/mapoi:<タグ> | grep ROS_DISTRO` で確認できます。
@@ -68,7 +74,7 @@ X11 接続が拒否される場合は `xhost +local:` を試してください�
 WebUI の Navigation バッジは nav バックエンド (Nav2 action server + mapoi) の readiness を表示します。次の順に確認してください。
 
 1. **起動直後は待つ**: Nav2 lifecycle の activate に 30〜60 秒かかります。その間 unavailable 表示は正常で、揃うと「Navigation connected」に変わります。
-2. **イメージを最新化する**: `jazzy` / `latest` は main 追従のローリングタグで、`docker run` は手元のキャッシュを黙って使います。以前 pull した古いイメージを掴んでいないか `docker pull ghcr.io/shimz-robotics/mapoi:jazzy` で更新してください。再現性が要る検証では release tag (`vX.Y.Z`) の利用も検討してください。
+2. **イメージを更新する**。`humble`、`jazzy`、`lyrical`、`latest` は `main` に追従します。`docker run` は手元のキャッシュを使うので、先に使いたいタグを指定して更新してください（例 `docker pull ghcr.io/shimz-robotics/mapoi:lyrical`）。特定のリリースを検証するには、使う ROS 版に対応したリリースタグを指定します。
 3. **GUI (display) 不調は nav を止めません**: `docker logs <container>` に `could not connect to display` / `qt.qpa.xcb` が出ていれば、X へ接続できず RViz / Gazebo の GUI が起動できていません。GUI が起動できなくても nav バックエンドと WebUI は動作します (この挙動は #295 以降のイメージが前提。それより古いキャッシュのままだと GUI crash で launch 全体が停止する旧挙動のため、手順 2 の `docker pull` で更新してください)。RViz / Gazebo ウィンドウも表示したい場合は、起動前に `xhost +local:docker` を実行してください (詳細は上の「ビルド済みイメージから試す」節)。
 4. **WebUI だけ使う (GUI 不要)**: GUI を起動せず WebUI / nav だけ動かすには headless で起動します。
 
@@ -83,9 +89,9 @@ WebUI の Navigation バッジは nav バックエンド (Nav2 action server + m
 
 ローカル変更を含めて試したい場合は、リポジトリを clone して compose でビルドします。
 
-**Lyrical** では clone 先で `ROS_DISTRO=lyrical docker compose up --build demo` を実行すると、同梱地図を使う Burger デモをローカルでビルドできます。イメージの配布対象は Humble と Jazzy です。Cartographer で地図を作成する場合の条件は [サンプルの README](../mapoi_turtlebot3_example/README.ja.md#地図の作成slam) を参照してください。
+**Lyrical** では clone 先で `ROS_DISTRO=lyrical docker compose up --build demo` を実行すると、同梱地図を使う Burger デモをローカルでビルドできます。Cartographer で地図を作成する場合の条件は [サンプルの README](../mapoi_turtlebot3_example/README.ja.md#地図の作成slam) を参照してください。
 
-Lyrical のビルドでは、ROS のメッセージライブラリの互換性を保つため、Nav2 の導入前にイメージ内のパッケージを更新します。動作確認には http://localhost:8765 を開き、走行可能になってから `tutorial_01_basic` を実行してください。`basic_waypoint` を経由して `goal` に着けば成功です。
+Lyrical のビルドでは、ROS のメッセージライブラリの互換性を保つため、Nav2 の導入前にイメージ内のパッケージを更新します。
 
 > **`ROS_DISTRO` 環境変数の挙動**: `docker compose` の image / build は `${ROS_DISTRO:-jazzy}` で distro を切り替えます。
 > - shell / `.env` 由来の `ROS_DISTRO` が **非空** ならその値を採用 (例: host で ROS 2 Humble を source 済みなら `humble`、Jazzy なら `jazzy`)

@@ -9,6 +9,7 @@ body:
       options:
         - humble
         - jazzy
+        - lyrical
     validations:
       required: true
   - type: dropdown
