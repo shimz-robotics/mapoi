@@ -27,6 +27,10 @@ docker run --rm -it --network host --ipc host \
   ghcr.io/shimz-robotics/mapoi:jazzy
 ```
 
+### Lyrical (gz-sim)
+
+On Linux (amd64), use the Jazzy command above with `ghcr.io/shimz-robotics/mapoi:lyrical` as the image. The Burger demo uses the bundled maps. To check navigation, run `tutorial_01_basic` in the Web UI and watch the robot reach `goal` via `basic_waypoint`.
+
 ### Humble (Gazebo Classic, Classic EoL 2025-01)
 
 ```sh
@@ -51,11 +55,13 @@ Available tags:
 
 | Tag | Description |
 | --- | --- |
-| `latest` | Recommended (same as `jazzy`, primary distro) |
+| `latest` | Recommended. Only the Jazzy build of `main` updates this tag. |
 | `jazzy` | ROS 2 Jazzy + gz-sim (Gazebo Harmonic), primary distro |
+| `lyrical` | ROS 2 Lyrical + gz-sim, built from `main` |
 | `humble` | ROS 2 Humble + Gazebo Classic, maintained for Humble environments (Gazebo Classic reached EoL in 2025-01; ROS 2 Humble itself is supported until 2027-05. Jazzy + gz-sim recommended for new projects) |
 | `vX.Y.Z` | Release-tagged version (primary distro: jazzy) |
 | `vX.Y.Z-jazzy` | Jazzy build of the release tag |
+| `vX.Y.Z-lyrical` | Lyrical build of the release tag, starting with `v0.6.1-lyrical` |
 | `vX.Y.Z-humble` | Humble build of the release tag |
 
 You can check the ROS 2 version inside an image with `docker inspect ghcr.io/shimz-robotics/mapoi:<tag> | grep ROS_DISTRO`.
@@ -67,7 +73,7 @@ You can check the ROS 2 version inside an image with `docker inspect ghcr.io/shi
 The Navigation badge in the WebUI shows the readiness of the nav backend (Nav2 action server + mapoi). Check the following in order.
 
 1. **Wait right after startup**: Nav2 lifecycle activation takes 30-60 seconds. The unavailable indication is normal during that time; once everything is up it changes to "Navigation connected".
-2. **Refresh the image**: `jazzy` / `latest` are rolling tags tracking main, and `docker run` silently reuses your local cache. Run `docker pull ghcr.io/shimz-robotics/mapoi:jazzy` to make sure you are not holding an old previously-pulled image. For reproducible verification, consider using a release tag (`vX.Y.Z`).
+2. **Refresh the image**. The tags `humble`, `jazzy`, `lyrical` and `latest` track `main`. Since `docker run` reuses cached images, pull your chosen tag first (for example, `docker pull ghcr.io/shimz-robotics/mapoi:lyrical`). To test a specific release, use the tag for your ROS distribution.
 3. **GUI (display) failures do not stop nav**: If `docker logs <container>` shows `could not connect to display` / `qt.qpa.xcb`, the container cannot connect to X and the RViz / Gazebo GUIs failed to start. Even without the GUIs, the nav backend and WebUI still work (this behavior requires an image from #295 or later; with an older cached image, a GUI crash stops the entire launch — update via `docker pull` in step 2). If you also want the RViz / Gazebo windows, run `xhost +local:docker` before starting (see "Try from prebuilt images" above for details).
 4. **Use only the WebUI (no GUI needed)**: To run just the WebUI / nav without starting GUIs, start headless.
 
@@ -82,9 +88,9 @@ The Navigation badge in the WebUI shows the readiness of the nav backend (Nav2 a
 
 To try local changes, clone the repository and build with compose.
 
-For **Lyrical**, run `ROS_DISTRO=lyrical docker compose up --build demo` in the checkout. This builds a local Burger demo using the bundled maps. The published images still target Humble and Jazzy. See the [sample README](../mapoi_turtlebot3_example/README.md#building-a-map-slam) for the separate requirements for mapping with Cartographer.
+For **Lyrical**, run `ROS_DISTRO=lyrical docker compose up --build demo` in the checkout. This builds a local Burger demo using the bundled maps. See the [sample README](../mapoi_turtlebot3_example/README.md#building-a-map-slam) for the separate requirements for mapping with Cartographer.
 
-The Lyrical build upgrades packages inside the image before installing Nav2 to keep ROS message libraries compatible. To check the result, open http://localhost:8765, wait for navigation to become available and run `tutorial_01_basic`. The robot should reach `goal` via `basic_waypoint`.
+The Lyrical build upgrades packages inside the image before installing Nav2 to keep ROS message libraries compatible.
 
 > **`ROS_DISTRO` environment variable behavior**: The `docker compose` image / build switches distro via `${ROS_DISTRO:-jazzy}`.
 > - If `ROS_DISTRO` from the shell / `.env` is **non-empty**, that value is used (e.g. `humble` if you have sourced ROS 2 Humble on the host, `jazzy` for Jazzy)

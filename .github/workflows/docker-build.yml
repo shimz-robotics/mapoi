@@ -3,7 +3,16 @@ name: Build and push Docker image to ghcr.io
 on:
   push:
     branches: [main]
-    tags: ['v*']
+    # Git タグは v0.6.1 のように 1 本だけ切る。ROS 版の接尾辞はイメージ用に予約する。
+    # metadata-action は + を - に変換するため、+lyrical なども同じ名前になる。
+    tags:
+      - 'v*'
+      - '!v*-humble'
+      - '!v*-jazzy'
+      - '!v*-lyrical'
+      - '!v*\+humble'
+      - '!v*\+jazzy'
+      - '!v*\+lyrical'
   workflow_dispatch:
 
 permissions:
@@ -16,7 +25,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        distro: [humble, jazzy]
+        distro: [humble, jazzy, lyrical]
     steps:
       - uses: actions/checkout@v4
 
@@ -28,28 +37,25 @@ jobs:
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
 
-      # タグ戦略:
-      # - ${{ matrix.distro }} (例: humble / jazzy): default branch の main push で発行
-      # - latest: jazzy ビルドかつ default branch の main push のみ（primary distro を指す）
-      # - v{{version}}: jazzy ビルドかつ v* tag push のみ（primary distro を指す）
-      # - v{{version}}-${{ matrix.distro }}: v* tag push で distro 別に発行
+      # main では各 ROS 版のタグを更新し、Jazzy にだけ latest を付ける。
+      # リリース時は latest の自動付与を止め、Jazzy にだけ版番号単独のタグを付ける。
+      # プレリリースでも Git タグの v を残すため、raw を使い、ROS 版は suffix で指定する。
       - id: meta
         uses: docker/metadata-action@v5
         with:
           images: ghcr.io/${{ github.repository }}
+          flavor: latest=false
           tags: |
             type=raw,value=${{ matrix.distro }},enable={{is_default_branch}}
             type=raw,value=latest,enable=${{ matrix.distro == 'jazzy' && github.ref == format('refs/heads/{0}', github.event.repository.default_branch) }}
-            type=semver,pattern=v{{version}},enable=${{ matrix.distro == 'jazzy' }}
-            type=semver,pattern=v{{version}}-${{ matrix.distro }}
+            type=semver,pattern={{raw}},enable=${{ matrix.distro == 'jazzy' }}
+            type=semver,pattern={{raw}},suffix=-${{ matrix.distro }}
           labels: |
             org.opencontainers.image.source=https://github.com/${{ github.repository }}
             org.opencontainers.image.description=mapoi - ROS 2 Navigation2 用の地図・POI 管理メタパッケージ (${{ matrix.distro }} demo image)
             org.opencontainers.image.licenses=MIT
 
-      # push: workflow_dispatch をデフォルトブランチ以外で実行した場合は tags が
-      # 空になるため、その場合は build check のみで push しない。
-      # 通常の push（main / v* tag）と main 上の手動 dispatch では push する。
+      # 手動実行で公開するのは main のみ。タグや他のブランチを選んだ場合はビルドだけ行う。
       - uses: docker/build-push-action@v5
         with:
           context: .

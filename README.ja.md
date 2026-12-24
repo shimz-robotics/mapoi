@@ -51,7 +51,7 @@ flowchart LR
 ## 動作要件
 
 - ROS 2 Humble (Ubuntu 22.04) または Jazzy (Ubuntu 24.04) または Docker
-- Lyrical（Ubuntu 26.04、amd64）で Burger デモを試す場合は [ソースからビルドして同梱地図を使用](./mapoi_turtlebot3_example/README.ja.md#インストール) してください。
+- Lyrical（Ubuntu 26.04、amd64）で同梱地図を使って Burger デモを試すには、[Docker イメージを使う](./docs/docker.ja.md#lyrical-gz-sim)か、[ソースからビルド](./mapoi_turtlebot3_example/README.ja.md#インストール)してください。
 - Nav2 ほか依存パッケージは、apt でインストールする場合も `rosdep` でソースビルドする場合も自動解決されます
 
 ## インストール

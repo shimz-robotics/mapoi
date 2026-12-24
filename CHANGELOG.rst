@@ -37,6 +37,8 @@ Added
   The RViz plugins use the same Qt major version as RViz, and the Gazebo
   bridges link against the CMake targets exported by their message packages.
   CI now builds and tests on Lyrical alongside Humble and Jazzy (#460, #467).
+* Publish the TurtleBot3 demo for Lyrical on GHCR as ``lyrical`` from
+  main and ``v0.6.1-lyrical`` for this release (#484).
 
 Changed
 -------
@@ -51,6 +53,8 @@ Changed
 Fixed
 -----
 
+* Update the Docker ``latest`` tag only from Jazzy builds of main. Release
+  builds keep separate tags for each ROS distribution (#485).
 * Prevent a deadlock in the Nav2 bridge unit tests by shutting down the ROS
   context before destroying the test nodes (#462).
 * Keep the standalone WebUI editor separate from a running navigation

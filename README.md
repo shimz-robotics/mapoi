@@ -50,7 +50,7 @@ The diagram above is simplified (localization, RViz markers, and status/event de
 ## Requirements
 
 - ROS 2 Humble (Ubuntu 22.04) or Jazzy (Ubuntu 24.04), or Docker
-- For the Burger demo on Lyrical (Ubuntu 26.04, amd64), [build from source and use the bundled maps](./mapoi_turtlebot3_example/README.md#installation).
+- To run the Burger demo with the bundled maps on Lyrical (Ubuntu 26.04, amd64), [use the Docker image](./docs/docker.md#lyrical-gz-sim) or [build from source](./mapoi_turtlebot3_example/README.md#installation).
 - Nav2 and the other dependencies are resolved automatically, whether installing via apt or building from source with `rosdep`
 
 ## Installation
