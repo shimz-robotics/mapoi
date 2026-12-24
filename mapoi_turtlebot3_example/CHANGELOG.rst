@@ -16,6 +16,10 @@ Forthcoming
 * Use the tf2 ``Quaternion.hpp`` header in the navigation client to build on Lyrical (#460).
 * Shorten the sample POI descriptions to describe each location and move the test notes into YAML comments (#458).
 * Update the example setup instructions to use apt packages (#466).
+* Run the bundled maps on Lyrical using the Gazebo and Navigation2 packages without the TurtleBot3 metapackage (#473).
+* Allow 0.3 seconds between scans from the 5 Hz simulated lidar on Jazzy and Lyrical (#474).
+* Coordinate Gazebo, Nav2 and RViz shutdown on Ctrl+C (#475).
+* Match the Nav2 yaw tolerance to the sample goal's 0.10 rad tolerance (#478).
 
 0.6.0 (2026-07-15)
 ------------------

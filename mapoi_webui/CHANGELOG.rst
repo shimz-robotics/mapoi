@@ -13,7 +13,7 @@ Forthcoming
 0.6.1 (2026-12-24)
 ------------------
 
-* No changes for this package in this release.
+* Run the standalone editor under ``/mapoi_editor`` without AMCL so editing or switching maps does not reset a running robot's pose (#471).
 
 0.6.0 (2026-07-15)
 ------------------

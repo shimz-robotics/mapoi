@@ -16,14 +16,20 @@ sudo apt install ros-$ROS_DISTRO-mapoi-turtlebot3-example
 
 > Humble の arm64 では apt にまだ無い (upstream の `turtlebot3` バイナリが未収録)。その場合はソースビルド ([CONTRIBUTING.md](../CONTRIBUTING.md#development-setup)) するか、[Docker](../docs/docker.ja.md) を利用してください。
 
-ソースビルドする場合は、ワークスペースで rosdep により依存を解決します:
+**Lyrical（Ubuntu 26.04、amd64）** では [ソースからビルド](../CONTRIBUTING.md#development-setup)するか、[Docker のデモをローカルでビルド](../docs/docker.ja.md#ソースから-docker-compose-build開発者向け)してください。同梱地図での走行に必要な TurtleBot3 パッケージは `turtlebot3_gazebo` と `turtlebot3_navigation2` です。以下は ROS 2 の環境を読み込み、`src/` に mapoi を clone した状態で実行します。
 
 ```sh
 # cd path/to/your_ws/
 rosdep install --from-paths src --ignore-src -r -y
+colcon build --symlink-install
+source install/setup.bash
 ```
 
 ## クイックスタート
+
+起動時にインストール先の `param/$ROS_DISTRO/burger.yaml` を読み込みます。Jazzy と Lyrical は [同じ設定](./param/jazzy/burger.yaml) を使います。編集後は再ビルドしてください。別の設定を使う場合は起動時に `params_file:=/absolute/path/to/your.yaml` を指定します。
+
+Jazzy と Lyrical の Gazebo デモでは Burger の `/scan` が 5 Hz のため、衝突監視は計測間隔の揺らぎを見込んで 0.3 秒まで許容し、スキャンが途絶えた場合はロボットを停止させます。この設定はデモ専用です。
 
 ```sh
 export TURTLEBOT3_MODEL=burger
@@ -86,11 +92,19 @@ ros2 launch mapoi_turtlebot3_example turtlebot3_navigation.launch.yaml \
 | arg | default | 効果 |
 |---|---|---|
 | `rviz` | `true` | RViz2 の起動有無 |
-| `gazebo_gui` | `true` | シミュレータ GUI の起動有無。`false` でも server (Humble: `gzserver` / Jazzy: `gz sim -s`) は起動し物理シミュレーションは動作 |
+| `gazebo_gui` | `true` | シミュレーター GUI の起動有無。`false` でもサーバー（Humble では `gzserver`、Jazzy と Lyrical では `gz sim -s`）は動作 |
 
-`gazebo_gui` は Humble (Gazebo Classic) と Jazzy (gz-sim) のどちらでも有効です。distro 別の wrapper (`gazebo_headless_aware.launch.yaml` / `gz_sim_headless_aware.launch.yaml`) を `turtlebot3_navigation.launch.yaml` から `ROS_DISTRO` で使い分けています。`rviz:=false` は distro によらず動作。
+`turtlebot3_navigation.launch.yaml` は `ROS_DISTRO` に応じて Humble では Gazebo Classic、Jazzy と Lyrical では gz-sim のラッパーを選びます。`rviz:=false` はいずれでも有効です。
+
+### デモの終了
+
+起動した端末で Ctrl+C を押してください。Gazebo のウィンドウを閉じてもシミュレーターは動き続けます。Humble と Jazzy は Nav2 の各ノードを個別のプロセスで起動します。Lyrical は Nav2 を 1 プロセスで起動し、Gazebo がシミュレーション時刻を配信している間にライフサイクル管理ノードに終了を依頼します。RViz もデモ専用の管理サービス名を共有します。シミュレーター自体が異常終了した場合はデモ全体を終了しますが、時計が止まっているため Nav2 の強制終了が必要になることがあります。
+
+Lyrical では、終了時のライブラリ解放に伴うクラッシュを避けるため、RViz が終了するまで選択済みの Fast DDS または Cyclone DDS の通信ライブラリを保持します（[ros2/rmw_implementation#301](https://github.com/ros2/rmw_implementation/issues/301)）。`LD_PRELOAD` を設定するのは RViz だけで、既存の値があればそのまま使います。
 
 ## 地図の作成（SLAM）
+
+この手順には `turtlebot3_cartographer` と `turtlebot3_teleop` が必要です。Lyrical では Cartographer の依存パッケージの一部がバイナリで揃わないため、デモの依存から `turtlebot3` メタパッケージを外しています。Lyrical では同梱地図を使い、地図を作成する場合は両パッケージのある Humble または Jazzy 環境で行ってください。
 
 ### 1. シミュレーターの起動
 

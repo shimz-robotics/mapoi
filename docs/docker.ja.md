@@ -83,6 +83,10 @@ WebUI の Navigation バッジは nav バックエンド (Nav2 action server + m
 
 ローカル変更を含めて試したい場合は、リポジトリを clone して compose でビルドします。
 
+**Lyrical** では clone 先で `ROS_DISTRO=lyrical docker compose up --build demo` を実行すると、同梱地図を使う Burger デモをローカルでビルドできます。イメージの配布対象は Humble と Jazzy です。Cartographer で地図を作成する場合の条件は [サンプルの README](../mapoi_turtlebot3_example/README.ja.md#地図の作成slam) を参照してください。
+
+Lyrical のビルドでは、ROS のメッセージライブラリの互換性を保つため、Nav2 の導入前にイメージ内のパッケージを更新します。動作確認には http://localhost:8765 を開き、走行可能になってから `tutorial_01_basic` を実行してください。`basic_waypoint` を経由して `goal` に着けば成功です。
+
 > **`ROS_DISTRO` 環境変数の挙動**: `docker compose` の image / build は `${ROS_DISTRO:-jazzy}` で distro を切り替えます。
 > - shell / `.env` 由来の `ROS_DISTRO` が **非空** ならその値を採用 (例: host で ROS 2 Humble を source 済みなら `humble`、Jazzy なら `jazzy`)
 > - **空または未設定** なら fallback default は `jazzy` (primary distro)

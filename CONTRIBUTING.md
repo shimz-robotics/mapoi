@@ -12,7 +12,7 @@ colcon build --symlink-install --cmake-args -DBUILD_TESTING=ON
 source install/setup.bash
 ```
 
-CI ([.github/workflows/ros-test.yml](./.github/workflows/ros-test.yml)) builds and tests on **both Humble and Jazzy**, so changes must work on both distros. If you develop on a single distro, the Docker dev environment can verify the other one (e.g. `ROS_DISTRO=humble docker compose run --rm dev`; see [docs/docker.md](./docs/docker.md)).
+CI ([.github/workflows/ros-test.yml](./.github/workflows/ros-test.yml)) builds and tests on **Humble, Jazzy and Lyrical**. The test matrix skips simulator runtime dependencies. To try the [Burger demo](./mapoi_turtlebot3_example/README.md#installation) with the bundled maps on Lyrical, use the source build above or [build the Docker demo locally](./docs/docker.md#build-from-source-with-docker-compose-for-developers).
 
 ## Workflow
 
@@ -24,7 +24,7 @@ CI ([.github/workflows/ros-test.yml](./.github/workflows/ros-test.yml)) builds a
 
 | PR gate | Workflow |
 | --- | --- |
-| C++ gtest + pytest (`colcon test`, `launch_test` excluded) | `ros-test.yml` (humble / jazzy matrix) |
+| C++ gtest + pytest (`colcon test`, `launch_test` excluded) | `ros-test.yml` (humble / jazzy / lyrical matrix) |
 | WebUI vitest + Playwright e2e, Python consistency scripts | `consistency-check.yml` |
 
 The slow `launch_test` integration tests are excluded from the PR gate; they run on main push, the weekly schedule, and manual dispatch.
