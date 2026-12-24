@@ -484,6 +484,74 @@ TEST_F(Nav2BridgeNodeFixture, ResetNavStateClearsRouteContext)
   EXPECT_DOUBLE_EQ(node_->paused_goal_pose_.pose.position.x, 0.0);
 }
 
+TEST_F(Nav2BridgeTestFixture, LostNavigateToPoseServerInvalidatesActiveGoal)
+{
+  // #470: Nav2 不在かつ TF 未取得でも、実行中の goal を破棄して再指示を可能にする。
+  rclcpp::NodeOptions options;
+  options.arguments({"--ros-args", "-r", "__ns:=/test_lost_nav2", "-p", "waypoint_arrival_mode:=mapoi"});
+  auto node = retain_node(std::make_shared<MapoiNav2Bridge>(options));
+  const auto generation = ++node->nav_attempt_generation_;
+  node->mapoi_goal_generation_ = generation;
+  node->mapoi_target_name_ = "route_a";
+  node->nav_mode_ = MapoiNav2Bridge::NavMode::ROUTE;
+  node->tolerance_check_callback();
+  EXPECT_NE(node->nav_attempt_generation_, generation);
+  EXPECT_FALSE(node->mapoi_goal_generation_);
+  EXPECT_EQ(node->nav_mode_, MapoiNav2Bridge::NavMode::IDLE);
+  std_msgs::msg::String status;
+  ASSERT_TRUE(rclcpp::wait_for_message(
+    status, node, "mapoi/nav/status", std::chrono::seconds(2), rclcpp::QoS(1).transient_local()));
+  EXPECT_EQ(status.data, "backend_unavailable:route_a");
+}
+
+TEST_F(Nav2BridgeNodeFixture, UnknownCancelResponseClearsOnlyTheLostGoal)
+{
+  // #470: 短い再起動後に来る UNKNOWN_GOAL_ID は旧 goal の result を待たない。
+  using Response = rclcpp_action::Client<MapoiNav2Bridge::NavigateToPose>::CancelResponse;
+  auto response = std::make_shared<Response>();
+  const auto generation = ++node_->nav_attempt_generation_;
+  node_->mapoi_goal_generation_ = generation;
+  node_->nav_mode_ = MapoiNav2Bridge::NavMode::GOAL;
+  node_->mapoi_target_name_ = "goal_a";
+  node_->stop_mapoi_goal_();
+  const auto callback = node_->mapoi_cancel_callback_(generation);
+  response->return_code = Response::ERROR_NONE;
+  callback(response);
+  EXPECT_EQ(node_->mapoi_goal_generation_, generation);
+  response->return_code = Response::ERROR_UNKNOWN_GOAL_ID;
+  callback(response);
+  EXPECT_FALSE(node_->mapoi_goal_generation_);
+  EXPECT_EQ(node_->nav_mode_, MapoiNav2Bridge::NavMode::IDLE);
+
+  // 正規の result が先着して新しい指示の送信まで進んでいた場合、遅延応答は無視する。
+  const auto next = ++node_->nav_attempt_generation_;
+  node_->mapoi_goal_generation_ = next;
+  node_->nav_mode_ = MapoiNav2Bridge::NavMode::ROUTE;
+  callback(response);
+  EXPECT_EQ(node_->mapoi_goal_generation_, next);
+  EXPECT_EQ(node_->nav_mode_, MapoiNav2Bridge::NavMode::ROUTE);
+  node_->reset_nav_state();
+}
+
+TEST_F(Nav2BridgeNodeFixture, UnknownWaypointResultPreventsResume)
+{
+  // #470: 終了を確認できない goal の後続を送らない。無関係な世代の結果は無視する。
+  const auto generation = ++node_->nav_attempt_generation_;
+  node_->nav_mode_ = MapoiNav2Bridge::NavMode::ROUTE;
+  node_->mapoi_target_name_ = "route_a";
+  node_->mapoi_goal_generation_ = generation;
+  node_->pause_mapoi_goal_();
+  MapoiNav2Bridge::GoalHandleNavigateToPose::WrappedResult result{};
+  result.code = rclcpp_action::ResultCode::UNKNOWN;
+  node_->ntp_result_callback("old_route", generation - 1, result);
+  EXPECT_TRUE(node_->is_paused_);
+  EXPECT_EQ(node_->mapoi_goal_generation_, generation);
+  node_->ntp_result_callback("route_a", generation, result);
+  EXPECT_EQ(node_->nav_mode_, MapoiNav2Bridge::NavMode::IDLE);
+  EXPECT_FALSE(node_->is_paused_);
+  EXPECT_FALSE(node_->mapoi_goal_generation_);
+}
+
 // (#220 で compute_stopped_transition / StoppedDetectionInputs / StoppedTransition を撤去。
 //  EVENT_STOPPED / EVENT_RESUMED 自体が消え、PAUSED は cmd_vel dwell ベースの単純判定で
 //  純関数 state machine 不要になったため、unit test 群も併せて削除した。)

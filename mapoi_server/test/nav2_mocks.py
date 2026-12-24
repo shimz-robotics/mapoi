@@ -8,7 +8,7 @@ import threading
 import time
 
 import rclpy
-from rclpy.action import ActionServer, CancelResponse
+from rclpy.action import ActionServer, CancelResponse, GoalResponse
 from rclpy.callback_groups import ReentrantCallbackGroup
 from rclpy.executors import MultiThreadedExecutor, SingleThreadedExecutor
 from nav2_msgs.action import NavigateToPose
@@ -35,6 +35,7 @@ class FakeNavigateToPoseServer:
         self._action_server = ActionServer(
             self._node, NavigateToPose, 'navigate_to_pose',
             execute_callback=self._execute_callback,
+            goal_callback=self._goal_callback,
             cancel_callback=lambda gh: CancelResponse.ACCEPT,
             handle_accepted_callback=lambda gh: gh.execute(),
             callback_group=callback_group,
@@ -45,12 +46,26 @@ class FakeNavigateToPoseServer:
         self._succeed_event = threading.Event()
         self._lock = threading.Lock()
         self._goals_xy = []
+        # #470: goal の受理前、cancel 受理後〜終端結果の間で個別に止められるようにする。
+        self.goal_received = threading.Event()
+        self.allow_goal_response = threading.Event()
+        self.cancel_requested = threading.Event()
+        self.allow_cancel_result = threading.Event()
+        self.reset()
         self._thread = threading.Thread(target=self._spin, daemon=True)
         self._thread.start()
 
     def _spin(self):
         while rclpy.ok() and not self._stop_event.is_set():
             self._executor.spin_once(timeout_sec=0.05)
+
+    def _goal_callback(self, _request):
+        self.goal_received.set()
+        self.allow_goal_response.wait(timeout=10.0)
+        if self.reject_next_goal:
+            self.reject_next_goal = False
+            return GoalResponse.REJECT
+        return GoalResponse.ACCEPT
 
     def _execute_callback(self, goal_handle):
         p = goal_handle.request.pose.pose.position
@@ -61,6 +76,8 @@ class FakeNavigateToPoseServer:
                and not self._succeed_event.is_set()):
             time.sleep(0.05)
         if goal_handle.is_cancel_requested:
+            self.cancel_requested.set()
+            self.allow_cancel_result.wait(timeout=10.0)
             goal_handle.canceled()
         elif self._succeed_event.is_set():
             # 1 goal 分の SUCCEEDED 要求を消費する (次 goal は再び保持に戻る)。
@@ -78,12 +95,19 @@ class FakeNavigateToPoseServer:
             return list(self._goals_xy)
 
     def reset(self):
-        """test 間の状態リセット: 記録 goal と pending succeed 要求を消す。"""
+        """記録した goal、応答の保留、pending succeed 要求をリセットする。"""
+        self.reject_next_goal = False
+        self.allow_goal_response.set()
+        self.allow_cancel_result.set()
+        self.goal_received.clear()
+        self.cancel_requested.clear()
         self._succeed_event.clear()
         with self._lock:
             self._goals_xy.clear()
 
     def shutdown(self):
+        self.allow_goal_response.set()
+        self.allow_cancel_result.set()
         self._stop_event.set()
         self._thread.join(timeout=1.0)
         try:
