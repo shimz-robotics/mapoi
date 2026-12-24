@@ -310,9 +310,23 @@ void MapoiNav2Bridge::publish_rejected_status(const std::string & target)
   publish_nav_status("rejected", target);
 }
 
+void MapoiNav2Bridge::discard_pending_lookups_()
+{
+  // 対象のリクエストだけを client から外す。遅れて届いた応答では走行を始めない (#477)。
+  if (pending_goal_lookup_) {
+    pois_info_client_->remove_pending_request(*pending_goal_lookup_);
+    pending_goal_lookup_.reset();
+  }
+  if (pending_route_lookup_) {
+    route_client_->remove_pending_request(*pending_route_lookup_);
+    pending_route_lookup_.reset();
+  }
+}
+
 void MapoiNav2Bridge::mapoi_cancel_cb(const std_msgs::msg::String::SharedPtr msg)
 {
   (void)msg;
+  discard_pending_lookups_();
   if (waypoint_arrival_mode_ == "mapoi" &&
       (nav_mode_ == NavMode::ROUTE || mapoi_goal_generation_ || is_paused_)) {
     // 受理待ち・終了待ち・pause 中でも後続指示を破棄し、旧結果で再開しない。

@@ -19,6 +19,7 @@ using namespace std::chrono_literals;
 
 void MapoiNav2Bridge::mapoi_goal_pose_poi_cb(const std_msgs::msg::String::SharedPtr msg)
 {
+  discard_pending_lookups_();
   std::string poi_name = msg->data;
   RCLCPP_INFO(this->get_logger(), "Received POI name for goal pose: %s", poi_name.c_str());
   // #220 で RESUMED event は撤去 (resume は client request + status topic で観測可能)。
@@ -35,8 +36,9 @@ void MapoiNav2Bridge::mapoi_goal_pose_poi_cb(const std_msgs::msg::String::Shared
     return;
   }
   auto request = std::make_shared<mapoi_interfaces::srv::GetPoisInfo::Request>();
-  pois_info_client_->async_send_request(
+  const auto lookup = pois_info_client_->async_send_request(
     request, [this, poi_name](rclcpp::Client<mapoi_interfaces::srv::GetPoisInfo>::SharedFuture future) {
+      pending_goal_lookup_.reset();
       auto result = future.get();
       if (!result) {
         RCLCPP_ERROR(this->get_logger(), "Failed to get POI info for goal navigation.");
@@ -81,6 +83,7 @@ void MapoiNav2Bridge::mapoi_goal_pose_poi_cb(const std_msgs::msg::String::Shared
       RCLCPP_WARN(this->get_logger(), "POI named '%s' not found!", poi_name.c_str());
       publish_rejected_status(poi_name);
     });
+  pending_goal_lookup_ = lookup.request_id;
 }
 
 bool MapoiNav2Bridge::has_landmark_tag(const mapoi_interfaces::msg::PointOfInterest & poi)
@@ -159,6 +162,7 @@ void MapoiNav2Bridge::mapoi_goal_unavailable_(size_t generation)
     return;  // 正規の result が先着し、既に次の goal へ進んだ。
   }
   // 旧 callback を無効化し、復旧後も明示的な再指示まで自動で走行を始めない。
+  discard_pending_lookups_();
   ++nav_attempt_generation_;
   current_ntp_goal_handle_.reset();
   if (!mapoi_target_name_.empty()) {
@@ -217,6 +221,7 @@ void MapoiNav2Bridge::ntp_result_callback(std::string target, size_t nav_generat
   if (mapoi_goal_generation_ == nav_generation &&
       result.code == rclcpp_action::ResultCode::UNKNOWN) {
     // サーバーが goal を認識できず終了を確認できない。後続は送らない (#470)。
+    discard_pending_lookups_();
     RCLCPP_ERROR(this->get_logger(),
       "Unknown NavigateToPose result for '%s'; aborting navigation '%s'.",
       target.c_str(), mapoi_target_name_.c_str());

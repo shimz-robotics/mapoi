@@ -6,6 +6,7 @@
 #endif
 
 #include <chrono>
+#include <cstdint>
 #include <vector>
 #include <memory>
 #include <optional>
@@ -195,6 +196,12 @@ private:
   // 動く backend_status timer は nav state member に触らない (read-only な *_is_ready() のみ)
   // ため、mutex なしで読み書き OK。
   size_t nav_attempt_generation_ = 0;
+
+  // 指示の検索と応答も同じ MutuallyExclusive group で処理する (#477)。
+  // 走行中の action や同じ client での地図再読込には触れない。
+  std::optional<int64_t> pending_goal_lookup_;
+  std::optional<int64_t> pending_route_lookup_;
+  void discard_pending_lookups_();
 
   void reset_nav_state();
 

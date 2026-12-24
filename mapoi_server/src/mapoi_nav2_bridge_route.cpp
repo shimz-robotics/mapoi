@@ -31,6 +31,7 @@ using namespace std::chrono_literals;
 
 void MapoiNav2Bridge::mapoi_route_cb(const std_msgs::msg::String::SharedPtr msg)
 {
+  discard_pending_lookups_();
   RCLCPP_INFO(this->get_logger(), "Received route name: %s", msg->data.c_str());
   // #220 で RESUMED event は撤去 (resume は client request + status topic で観測可能)。
   // target は on_route_received → send_goal_options に lambda capture で bind し、
@@ -52,12 +53,14 @@ void MapoiNav2Bridge::mapoi_route_cb(const std_msgs::msg::String::SharedPtr msg)
   // route_name を lambda capture で渡す。std::bind は rclcpp Jazzy の
   // function_traits::same_arguments テンプレート制約をパスせず compile error
   // になるので lambda を使う (PR #119 regression fix)。
-  this->route_client_->async_send_request(
+  const auto lookup = this->route_client_->async_send_request(
     route_request,
     [this, route_name = msg->data](
       rclcpp::Client<mapoi_interfaces::srv::GetRoutePois>::SharedFuture future) {
+        pending_route_lookup_.reset();
         this->on_route_received(route_name, future);
     });
+  pending_route_lookup_ = lookup.request_id;
 }
 
 std::unordered_set<std::string> MapoiNav2Bridge::build_route_poi_names(
