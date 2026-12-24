@@ -212,6 +212,7 @@ route 走行中に「ある waypoint に到達したので次へ進む」判定�
 - **実効到達半径を真に小さくするには Nav2 も寄せる**: OR の実効到達半径は「緩い方」になる。`tolerance.xy=0.15` でも Nav2 が `xy_goal_tolerance=0.25` で止まれば実効 0.25 のまま (ENTER も出ない)。POI を実際に小さくするには `param/<distro>/burger.yaml` の `goal_checker.xy_goal_tolerance` も `tolerance.xy` 以下まで下げる。
 - **landmark は対象外**: `landmark` は waypoint ではなく ENTER (音声等) トリガ半径なので本モードの進行判定に関与せず、半径は経路に掛かる程度に広いままでよい。
 - **pause waypoint**: 統一到達 (`tolerance.xy` ∧ `tolerance.yaw`) で auto-pause し、`mapoi/nav/resume` で次 waypoint へ進む。撮影で向きを問うなら `tolerance.yaw` を小さく、問わないなら大きく。
+- 到達前に `mapoi/nav/pause` で手動停止した場合は、`mapoi/nav/resume` で同じ地点に向かって走行を再開する。最終地点でも同様。
 
 **demo (turtlebot3_example) で試す:**
 

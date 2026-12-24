@@ -90,8 +90,10 @@ private:
   // 末尾を越えていれば route succeeded として終端処理する。NavigateToPose 不在なら
   // backend_unavailable で route を放棄。generation を増分して旧 callback を stale 化する。
   void send_current_waypoint_goal_();
+  // 進行中の waypoint goal を停止する。到達の判定や index の変更はしない。
+  void pause_mapoi_route_();
   // 現 waypoint への到達確定時の遷移 (OR トリガ a: tolerance.xy 進入 / b: Nav2 SUCCEEDED 共通)。
-  //   - pause タグ POI: auto-pause を発火し進めない (resume で次へ)。
+  //   - pause タグ POI: auto-pause → index++ → resume まで次 waypoint の送信を保留。
   //   - それ以外: active goal を cancel (進入トリガ時) → index++ → 次 waypoint 送信。
   void on_waypoint_reached_();
 

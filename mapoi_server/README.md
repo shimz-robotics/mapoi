@@ -212,6 +212,7 @@ Switches **which side drives** the "this waypoint has been reached, advance to t
 - **To truly shrink the effective arrival radius, Nav2 must be tightened too**: the OR's effective arrival radius is "whichever is looser." Even with `tolerance.xy=0.15`, if Nav2 stops at `xy_goal_tolerance=0.25`, the effective radius stays 0.25 (and ENTER never fires). To actually shrink a POI, also lower `goal_checker.xy_goal_tolerance` in `param/<distro>/burger.yaml` to at or below `tolerance.xy`.
 - **`landmark` is out of scope**: a `landmark` is an ENTER-trigger radius (for voice guidance, etc.), not a waypoint, so it doesn't participate in this mode's progression decision; its radius can stay as wide as needed to cover the route.
 - **Pause waypoints**: auto-pauses on unified arrival (`tolerance.xy` ∧ `tolerance.yaw`), and advances to the next waypoint via `mapoi/nav/resume`. Make `tolerance.yaw` small if orientation matters for the capture, or large if it doesn't.
+- If you send `mapoi/nav/pause` before reaching a waypoint, `mapoi/nav/resume` sends the robot back toward that same waypoint. This also applies to the final waypoint.
 
 **Trying it out with the demo (turtlebot3_example):**
 

@@ -14,6 +14,7 @@ pin する。
 - OR トリガ b: Nav2 (mock) が現 waypoint を SUCCEEDED にすると、robot が radius に入らずとも
   次 waypoint へ進む (スタック防止のフォールバック)。
 - pause waypoint 到達で停止 ("paused")、次 goal を送らず resume を待ち、resume で次へ進む。
+- 到達前の手動 pause は、最終地点を含めて resume で同じ waypoint に向かう。
 - 最終 goal も同じ統一判定: tolerance.xy ∧ tolerance.yaw で route 完了 (姿勢一致なら Nav2 を
   待たない)、yaw 不一致なら Nav2 SUCCEEDED を待つ。
 
@@ -100,6 +101,7 @@ class TestPoiEventRouteMapoiArrival(unittest.TestCase):
     WP0 = (1.0, 0.0)   # poi_goal_only (非 pause)
     WP1 = (0.0, 2.0)   # poi_with_pause (pause)
     WP2 = (3.0, 0.0)   # poi_with_custom (非 pause)
+    WP3 = (0.0, 4.0)   # poi_pause_and_custom (pause)
 
     @classmethod
     def setUpClass(cls):
@@ -122,6 +124,7 @@ class TestPoiEventRouteMapoiArrival(unittest.TestCase):
         cls.cmd_vel_pub = cls.node.create_publisher(Twist, 'cmd_vel', 10)
         cls.route_pub = cls.node.create_publisher(String, 'mapoi/nav/route', 1)
         cls.cancel_pub = cls.node.create_publisher(String, 'mapoi/nav/cancel', 1)
+        cls.pause_pub = cls.node.create_publisher(String, 'mapoi/nav/pause', 1)
         cls.resume_pub = cls.node.create_publisher(String, 'mapoi/nav/resume', 1)
 
         cls._robot_xy = cls.FAR_AWAY_XY
@@ -245,6 +248,16 @@ class TestPoiEventRouteMapoiArrival(unittest.TestCase):
         msg.data = ''
         self.resume_pub.publish(msg)
 
+    def _manual_pause_and_resume(self, payload):
+        self.assertTrue(self._wait_for_subscriber('mapoi/nav/pause'))
+        self.assertTrue(self._wait_for_subscriber('mapoi/nav/resume'))
+        self.assertTrue(self._wait_for_nav_status('navigating'))
+        self.pause_pub.publish(String(data=payload))
+        self.assertTrue(self._wait_for_nav_status('paused'))
+        self.received_nav_status.clear()
+        self._publish_resume()
+        self.assertTrue(self._wait_for_nav_status('navigating'), self.received_nav_status)
+
     def _activate_route(self, route_name):
         """Route を投入し、最初の NavigateToPose goal が mock に届くまで待つ。
 
@@ -292,6 +305,27 @@ class TestPoiEventRouteMapoiArrival(unittest.TestCase):
         goals = self.fake_server.goals_xy()
         self._assert_xy_close(goals[1], self.WP1)
 
+    def test_manual_pause_before_pause_waypoint_resends_same_goal(self):
+        """pause タグの地点でも、到達前の外部 pause ではその地点を飛ばさない (#469)。"""
+        self._activate_route('route_a')
+        self.received_nav_status.clear()
+        self._set_robot_pose(*self.WP0)
+        self.assertTrue(self._wait_for_goal_count(2))
+        # 内部トリガと同じ文字列を送っても到達と解釈しない。
+        self._manual_pause_and_resume('poi_event:poi_with_pause')
+        self.assertTrue(self._wait_for_goal_count(3))
+        self._assert_xy_close(self.fake_server.goals_xy()[2], self.WP1)
+
+    def test_manual_pause_before_final_waypoint_waits_for_arrival(self):
+        """1 地点だけの route は、再開時に同じ goal を再送し、到達してから完了する (#469)。"""
+        self._activate_route('route_landmark')
+        self._manual_pause_and_resume('webui')
+        self.assertTrue(self._wait_for_goal_count(2))
+        self._assert_xy_close(self.fake_server.goals_xy()[1], self.WP0)
+        self.assertNotIn('succeeded:route_landmark', self.received_nav_status)
+        self._set_robot_pose(*self.WP0)
+        self.assertTrue(self._wait_for_nav_status('succeeded'))
+
     def test_pause_waypoint_stops_and_resume_advances(self):
         """pause waypoint 到達で停止 (進めない) → resume で次 waypoint へ進む。"""
         self._activate_route('route_a')          # goal[0] = WP0
@@ -314,3 +348,16 @@ class TestPoiEventRouteMapoiArrival(unittest.TestCase):
             'resume 後に次 waypoint への goal が送られるはず')
         self._assert_xy_close(self.fake_server.goals_xy()[2], self.WP2)
 
+        # 最終地点も到達済みなら resume で完了する。遅れて届く cancel 結果で
+        # succeeded が上書きされないことも確認する (#469)。
+        self.received_nav_status.clear()
+        self._set_robot_pose(*self.WP2)
+        self.assertTrue(self._wait_for_goal_count(4))
+        self._set_robot_pose(*self.WP3)
+        self.assertTrue(self._wait_for_nav_status('paused'))
+        self.assertNotIn('succeeded:route_a', self.received_nav_status)
+        self._publish_resume()
+        self.assertTrue(self._wait_for_nav_status('succeeded'))
+        self._spin_for(0.3)
+        self.assertEqual(self.received_nav_status[-1], 'succeeded:route_a')
+        self.assertEqual(len(self.fake_server.goals_xy()), 4)

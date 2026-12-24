@@ -423,18 +423,8 @@ void MapoiNav2Bridge::mapoi_pause_cb(const std_msgs::msg::String::SharedPtr msg)
     publish_nav_status("paused", current_target_name_);
 
   } else if (nav_mode_ == NavMode::ROUTE && waypoint_arrival_mode_ == "mapoi") {
-    // mapoi 主導モード (#243): 進行中の NavigateToPose waypoint goal を cancel して停止。
-    // FollowWaypoints の paused_waypoints_ slice は使わず、resume は index++ で次 waypoint を
-    // 送る。current_ntp_goal_handle_ は Nav2 SUCCEEDED 経由 pause で既に null のこともある。
-    RCLCPP_INFO(this->get_logger(),
-      "Pausing mapoi-driven route at waypoint[%u].", current_waypoint_index_);
-    if (current_ntp_goal_handle_) {
-      nav_to_pose_client_->async_cancel_goal(current_ntp_goal_handle_);
-    }
-    is_paused_ = true;
-    // mapoi モードの status target は route 名で統一する (waypoint goal の acceptance
-    // タイミングに依存する current_target_name_ ではなく current_route_name_ を使う)。
-    publish_nav_status("paused", current_route_name_);
+    // 外部 pause は未到達の waypoint を残す。到達による停止は on_waypoint_reached_ で扱う。
+    pause_mapoi_route_();
 
   } else if (nav_mode_ == NavMode::ROUTE && current_goal_handle_) {
     uint32_t from = std::min(
@@ -504,9 +494,7 @@ void MapoiNav2Bridge::mapoi_resume_cb(const std_msgs::msg::String::SharedPtr msg
     nav_to_pose_client_->async_send_goal(goal_msg, send_goal_options);
 
   } else if (nav_mode_ == NavMode::ROUTE && waypoint_arrival_mode_ == "mapoi") {
-    // mapoi 主導モード (#243): pause は「現 waypoint に到達して停止」なので、resume は
-    // 次 waypoint へ進める (index++ → send)。最終 waypoint で pause していた場合は index が
-    // 末尾を越え、send_current_waypoint_goal_ が route succeeded を publish する。
+    // index は到達時にだけ進む (#469)。手動停止なら同じ地点、自動停止なら次の地点から再開。
     if (!nav_to_pose_client_->action_server_is_ready()) {
       RCLCPP_ERROR(this->get_logger(), "NavigateToPose action server not available for resume.");
       is_paused_ = true;
@@ -514,8 +502,7 @@ void MapoiNav2Bridge::mapoi_resume_cb(const std_msgs::msg::String::SharedPtr msg
       return;
     }
     RCLCPP_INFO(this->get_logger(),
-      "Resuming mapoi-driven route: advancing from waypoint[%u].", current_waypoint_index_);
-    ++current_waypoint_index_;
+      "Resuming mapoi-driven route at waypoint[%u].", current_waypoint_index_);
     send_current_waypoint_goal_();
 
   } else if (nav_mode_ == NavMode::ROUTE) {
@@ -831,9 +818,6 @@ void MapoiNav2Bridge::tolerance_check_callback()
     schedule_auto_resume_(paused_event_poi);
   }
 
-  // mapoi 主導モード (#243): 現 waypoint の tolerance.xy 到達で次 waypoint へ進む。
-  // pause トリガの後に置く: pause waypoint の場合は上で is_paused_ が立ち、
-  // on_waypoint_reached_ は pause 判定で進めず resume を待つ (= 二重に進めない)。
   // 統一到達 (#265): route 現 waypoint が (tolerance.xy ∧ tolerance.yaw) に到達 → 次へ進む
   // (pause waypoint なら on_waypoint_reached_ が pause を起こす)。
   if (route_waypoint_arrival) {

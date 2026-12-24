@@ -235,27 +235,37 @@ void MapoiNav2Bridge::send_current_waypoint_goal_()
     route_name.c_str(), current_waypoint_index_, poi.name.c_str(), poi.tolerance.xy);
 }
 
+void MapoiNav2Bridge::pause_mapoi_route_()
+{
+  RCLCPP_INFO(this->get_logger(),
+    "Pausing mapoi-driven route at waypoint[%u].", current_waypoint_index_);
+  // 停止前の遅延 result が停止中に到達を確定したり、最終地点の resume 後に
+  // succeeded を canceled で上書きしたりしないよう、この時点で世代を進める (#469)。
+  ++nav_attempt_generation_;
+  if (current_ntp_goal_handle_) {
+    nav_to_pose_client_->async_cancel_goal(current_ntp_goal_handle_);
+    current_ntp_goal_handle_.reset();
+  }
+  is_paused_ = true;
+  publish_nav_status("paused", current_route_name_);
+}
+
 void MapoiNav2Bridge::on_waypoint_reached_()
 {
-  if (current_waypoint_index_ >= current_route_pois_.size()) {
-    return;  // 防御: 既に終端
+  if (is_paused_ || current_waypoint_index_ >= current_route_pois_.size()) {
+    return;
   }
   const auto & poi = current_route_pois_[current_waypoint_index_];
 
-  // pause タグ waypoint に到達したら停止して resume を待つ (進めない)。auto-pause は
-  // tolerance_check の ENTER 経路でも発火するが、Nav2 SUCCEEDED 経由 (ENTER 不発) でも
-  // 確実に止めるためここでも idempotent に発火する (mapoi_pause_cb は is_paused_ で多重防御)。
+  // 到達した地点はここで消化し、次の goal の送信だけを resume まで保留する (#469)。
   bool is_pause = false;
   for (const auto & tag : poi.tags) {
     if (tag == "pause") { is_pause = true; break; }
   }
   if (is_pause) {
-    if (!is_paused_) {
-      auto trigger = std::make_shared<std_msgs::msg::String>();
-      trigger->data = "poi_event:" + poi.name;
-      mapoi_pause_cb(trigger);
-    }
-    return;  // resume (mapoi_resume_cb) が次 waypoint へ進める
+    pause_mapoi_route_();
+    ++current_waypoint_index_;
+    return;
   }
 
   // 非 pause waypoint: 進行中の NavigateToPose goal を cancel (tolerance.xy ∧ yaw 到達トリガ時。
