@@ -127,6 +127,13 @@ def test_goal_yaw_is_strict():
     assert math.isclose(yaw, GOAL_YAW_TOLERANCE, rel_tol=0.0, abs_tol=1e-4), (
         f"goal の tolerance.yaw={yaw} が厳密値 {GOAL_YAW_TOLERANCE} から外れた"
     )
+    # Nav2 の成功でも到達扱いになるため、両方の許容値を検査する (#265, #478)。
+    source = Path(__file__).resolve().parents[1] / "param"
+    for distro in ("humble", "jazzy"):  # Lyrical は Jazzy と共通
+        params = yaml.safe_load((source / distro / "burger.yaml").read_text(encoding="utf-8"))
+        controller = params["controller_server"]["ros__parameters"]
+        checker, = controller["goal_checker_plugins"]
+        assert 0 < controller[checker]["yaw_goal_tolerance"] <= yaw + 1e-4, distro
 
 
 def test_landmark_tag_exclusive_with_waypoint_and_pause():
