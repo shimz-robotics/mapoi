@@ -373,6 +373,14 @@ void MapoiNav2Bridge::result_callback(std::string target, size_t nav_generation,
   switch (result.code) {
     case rclcpp_action::ResultCode::SUCCEEDED:
       reset_nav_state();
+      // stop_on_failure=false では未達地点があっても Nav2 は SUCCEEDED を返す (#472)。
+      if (result.result && !result.result->missed_waypoints.empty()) {
+        publish_nav_status("aborted", target);
+        RCLCPP_WARN(this->get_logger(),
+          "FollowWaypoints route '%s' incomplete (missed_waypoints=%zu).",
+          target.c_str(), result.result->missed_waypoints.size());
+        break;
+      }
       publish_nav_status("succeeded", target);
       RCLCPP_INFO(this->get_logger(), "Navigation SUCCEEDED!");
       // #220 で Nav2 SUCCEEDED hook 経由の event publish は撤去

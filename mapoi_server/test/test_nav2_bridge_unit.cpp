@@ -4,6 +4,7 @@
 
 #include <gtest/gtest.h>
 #include <rclcpp/rclcpp.hpp>
+#include <rclcpp/wait_for_message.hpp>
 #include "mapoi_server/mapoi_nav2_bridge.hpp"
 
 namespace
@@ -550,6 +551,37 @@ TEST_F(Nav2BridgeNodeFixture, UnknownWaypointResultPreventsResume)
   EXPECT_EQ(node_->nav_mode_, MapoiNav2Bridge::NavMode::IDLE);
   EXPECT_FALSE(node_->is_paused_);
   EXPECT_FALSE(node_->mapoi_goal_generation_);
+}
+
+TEST_F(Nav2BridgeTestFixture, FollowWaypointsResultStatus)
+{
+  // #472: 他の fixture が保持する transient_local の状態と混ざらないようにする。
+  rclcpp::NodeOptions options;
+  options.arguments({"--ros-args", "-r", "__ns:=/test_follow_waypoints"});
+  auto node = retain_node(std::make_shared<MapoiNav2Bridge>(options));
+  using Code = rclcpp_action::ResultCode;
+  const auto check_result = [&](Code code, size_t missed, const std::string & expected) {
+    const auto generation = ++node->nav_attempt_generation_;
+    node->nav_mode_ = MapoiNav2Bridge::NavMode::ROUTE;
+    MapoiNav2Bridge::GoalHandleFollowWaypoints::WrappedResult result{};
+    result.code = code;
+    result.result = std::make_shared<MapoiNav2Bridge::FollowWaypoints::Result>();
+    // missed_waypoints の要素型は ROS ディストリビューションにより異なる。
+    result.result->missed_waypoints.resize(missed);
+    node->result_callback("old_route", generation - 1, result);
+    EXPECT_EQ(node->nav_mode_, MapoiNav2Bridge::NavMode::ROUTE);
+    node->result_callback("route_a", generation, result);
+    EXPECT_EQ(node->nav_mode_, MapoiNav2Bridge::NavMode::IDLE);
+    std_msgs::msg::String status;
+    ASSERT_TRUE(rclcpp::wait_for_message(
+      status, node, "mapoi/nav/status", std::chrono::seconds(2), rclcpp::QoS(1).transient_local()));
+    EXPECT_EQ(status.data, expected);
+  };
+
+  check_result(Code::SUCCEEDED, 1, "aborted:route_a");
+  check_result(Code::SUCCEEDED, 0, "succeeded:route_a");
+  check_result(Code::CANCELED, 1, "canceled:route_a");
+  check_result(Code::ABORTED, 0, "aborted:route_a");
 }
 
 // (#220 で compute_stopped_transition / StoppedDetectionInputs / StoppedTransition を撤去。

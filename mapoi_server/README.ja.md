@@ -204,6 +204,8 @@ route 走行中に「ある waypoint に到達したので次へ進む」判定�
 | `nav2` (default) | Nav2 `FollowWaypoints` が `xy_goal_tolerance` で waypoint を進行。mapoi は radius observer (`EVENT_ENTER` 等を出すだけ) | `tolerance.xy` は `xy_goal_tolerance` **より大きく** 取る必要がある (Nav2 が radius に入る前に goal 判定で止まると ENTER が出ないため) |
 | `mapoi` | mapoi が 1 waypoint ずつ `NavigateToPose` を送り、**到達 = OR((`tolerance.xy` ∧ `tolerance.yaw`) ∨ Nav2 SUCCEEDED)** で次へ進める (#265) | `tolerance.xy < xy_goal_tolerance` が可能 (POI を小さくできる) |
 
+`nav2` モードで `stop_on_failure=false` の場合、未達の地点があっても Nav2 はルートの処理を続けます。`FollowWaypoints` の成功結果に `missed_waypoints` が 1 件以上含まれると、ブリッジは `mapoi/nav/status` に `aborted:<ルート名>` を配信し、ルート名と未達件数をログに残します。
+
 **`mapoi` モードの設計ポイント:**
 
 - **統一到達 (#265)**: route 中間 waypoint / 最終 goal / 単発 Go (`mapoi/nav/goal_pose_poi`) すべて **OR((`tolerance.xy` ∧ `tolerance.yaw`) ∨ Nav2 SUCCEEDED)** で判定する。robot が半径内かつ姿勢が `tolerance.yaw` 以内に収まればその時点で到達と判定し、ずれていれば Nav2 の姿勢合わせ (SUCCEEDED) を待つ。radius 進入後にその場旋回して yaw が合うケースも毎 tick 再評価で拾う。`nav2` モードでは route も Go も従来通り Nav2 任せ。

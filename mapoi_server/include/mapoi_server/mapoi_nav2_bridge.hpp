@@ -432,6 +432,7 @@ private:
   FRIEND_TEST(Nav2BridgeTestFixture, LostNavigateToPoseServerInvalidatesActiveGoal);
   FRIEND_TEST(Nav2BridgeNodeFixture, UnknownCancelResponseClearsOnlyTheLostGoal);
   FRIEND_TEST(Nav2BridgeNodeFixture, UnknownWaypointResultPreventsResume);
+  FRIEND_TEST(Nav2BridgeTestFixture, FollowWaypointsResultStatus);
   FRIEND_TEST(Nav2BridgeNodeFixture, AutoResumeTimeoutDefaultDisabled);
   FRIEND_TEST(Nav2BridgeNodeFixture, AutoResumeTimeoutNegativeClampedToZero);
   FRIEND_TEST(Nav2BridgeNodeFixture, AutoResumeTimeoutNonFiniteClampedToZero);

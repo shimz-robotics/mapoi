@@ -204,6 +204,8 @@ Switches **which side drives** the "this waypoint has been reached, advance to t
 | `nav2` (default) | Nav2's `FollowWaypoints` advances waypoints using `xy_goal_tolerance`. mapoi acts only as a radius observer (just emits `EVENT_ENTER` etc.) | `tolerance.xy` must be set **larger than** `xy_goal_tolerance` (otherwise, if Nav2's goal check stops the robot before it reaches the radius, ENTER never fires) |
 | `mapoi` | mapoi sends `NavigateToPose` one waypoint at a time and advances on **arrival = OR((`tolerance.xy` ∧ `tolerance.yaw`) ∨ Nav2 SUCCEEDED)** (#265) | `tolerance.xy < xy_goal_tolerance` is possible (POIs can be made smaller) |
 
+In `nav2` mode, Nav2 can finish a route with missed waypoints when `stop_on_failure=false`. If `FollowWaypoints` returns a nonempty `missed_waypoints` list with a success result, the bridge publishes `aborted:<route>` on `mapoi/nav/status` and logs the route name and number of missed waypoints.
+
 **Design points of `mapoi` mode:**
 
 - **Unified arrival (#265)**: route mid-waypoints, the final goal, and single-shot Go (`mapoi/nav/goal_pose_poi`) are all judged by **OR((`tolerance.xy` ∧ `tolerance.yaw`) ∨ Nav2 SUCCEEDED)**. When the robot is within the radius and within `tolerance.yaw` of the target orientation, mapoi registers arrival immediately. Otherwise, it waits for Nav2 to finish aligning the pose (SUCCEEDED). This also catches the case where the robot turns in place after entering the radius and the yaw lines up later, since it's re-evaluated every tick. In `nav2` mode, both routes and Go are left entirely to Nav2 as before.
