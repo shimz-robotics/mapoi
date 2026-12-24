@@ -82,6 +82,16 @@ def test_config_file_exists():
     assert CONFIG_PATH.is_file(), f"demo config が見つからない: {CONFIG_PATH}"
 
 
+def test_burger_scan_source_timeout():
+    """5 Hz スキャンの実測間隔 0.236 秒を許容し、2 周期以内に失効する (#474)。"""
+    path = Path(__file__).resolve().parents[1] / "param" / "jazzy" / "burger.yaml"
+    monitor = yaml.safe_load(path.read_text(encoding="utf-8"))["collision_monitor"]["ros__parameters"]
+    assert "scan" in monitor["observation_sources"]
+    assert monitor["scan"]["enabled"] is True
+    assert monitor["scan"]["topic"] == "/scan"
+    assert 0.236 < monitor["scan"]["source_timeout"] < 2 / 5
+
+
 def test_all_poi_xy_tolerance_above_floor():
     """全 POI の tolerance.xy が下限 (0.30) 以上 (#230 / #243)。
 

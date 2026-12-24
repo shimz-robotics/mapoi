@@ -409,7 +409,7 @@ collision_monitor:
         theta_max: 1.0
     observation_sources: ["scan"]
     scan:
-      source_timeout: 0.2
+      source_timeout: 0.3  # 5 Hz in Gazebo. Allow 1.5 scan periods (#474).
       type: "scan"
       topic: "/scan"
       enabled: true
