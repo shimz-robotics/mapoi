@@ -10,6 +10,13 @@ narrative: root ``CHANGELOG.rst`` / the GitHub Releases page.
 Forthcoming
 -----------
 
+0.6.1 (2026-12-24)
+------------------
+
+* Use the tf2 ``Quaternion.hpp`` header in the navigation client to build on Lyrical (#460).
+* Shorten the sample POI descriptions to describe each location and move the test notes into YAML comments (#458).
+* Update the example setup instructions to use apt packages (#466).
+
 0.6.0 (2026-07-15)
 ------------------
 

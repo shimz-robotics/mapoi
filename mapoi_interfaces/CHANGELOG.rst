@@ -9,6 +9,11 @@ narrative: root ``CHANGELOG.rst`` / the GitHub Releases page.
 Forthcoming
 -----------
 
+0.6.1 (2026-12-24)
+------------------
+
+* No changes for this package in this release.
+
 0.6.0 (2026-07-15)
 ------------------
 

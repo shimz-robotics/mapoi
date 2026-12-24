@@ -11,6 +11,12 @@ narrative: root ``CHANGELOG.rst`` / the GitHub Releases page.
 Forthcoming
 -----------
 
+0.6.1 (2026-12-24)
+------------------
+
+* Link the Gazebo bridges against the CMake targets exported by ``gazebo_msgs`` and ``ros_gz_interfaces`` for compatibility with Lyrical (#460).
+* Shut down the ROS context before destroying nodes in the Nav2 bridge unit tests to avoid a deadlock during tf2 teardown (#462).
+
 0.6.0 (2026-07-15)
 ------------------
 

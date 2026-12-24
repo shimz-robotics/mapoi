@@ -11,6 +11,11 @@ changes are recorded there. Full project-level narrative: root
 Forthcoming
 -----------
 
+0.6.1 (2026-12-24)
+------------------
+
+* Build the panels with the Qt version used by ``rviz_common`` (Qt 6 on Lyrical, Qt 5 on Humble and Jazzy). Declare the matching Qt build dependencies and use the ``.hpp`` headers from tf2 (#460).
+
 0.6.0 (2026-07-15)
 ------------------
 

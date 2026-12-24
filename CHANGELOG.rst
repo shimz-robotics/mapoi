@@ -27,6 +27,33 @@ Unreleased
 ==========
 
 
+0.6.1 (2026-12-24)
+==================
+
+Added
+-----
+
+* Support building the core packages on ROS 2 Lyrical Luth (Ubuntu 26.04).
+  The RViz plugins use the same Qt major version as RViz, and the Gazebo
+  bridges link against the CMake targets exported by their message packages.
+  CI now builds and tests on Lyrical alongside Humble and Jazzy (#460, #467).
+
+Changed
+-------
+
+* Use apt packages in the installation and integration guides for Humble
+  and Jazzy, with separate instructions for the Docker demo (#463–#466).
+* Shorten the POI descriptions in the TurtleBot3 sample maps and keep the
+  test notes in YAML comments (#458). The example is excluded from the
+  initial Lyrical binary release pending its TurtleBot3 dependencies (#459).
+
+Fixed
+-----
+
+* Prevent a deadlock in the Nav2 bridge unit tests by shutting down the ROS
+  context before destroying the test nodes (#462).
+
+
 0.6.0 (2026-07-15)
 ==================
 
