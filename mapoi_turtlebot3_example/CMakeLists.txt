@@ -63,6 +63,9 @@ if(BUILD_TESTING)
   ament_add_pytest_test(test_demo_shutdown
     test/test_demo_shutdown.py
   )
+  ament_add_pytest_test(test_demo_startup
+    test/test_demo_startup.py
+  )
 endif()
 
 ament_auto_package(USE_SCOPED_HEADER_INSTALL_DIR)

@@ -22,6 +22,7 @@ Forthcoming
 * Match the Nav2 yaw tolerance to the sample goal's 0.10 rad tolerance (#478).
 * Use the bundled ground plane and sun when the demo starts with an empty Gazebo cache (#480).
 * Allow two controller cycles for the FollowPath result after cancellation. Humble shares this timeout with other behavior tree action requests (#481).
+* Keep navigation controls disabled during Nav2 startup so the first route is accepted (#483).
 
 0.6.0 (2026-07-15)
 ------------------

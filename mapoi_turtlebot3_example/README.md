@@ -28,6 +28,10 @@ source install/setup.bash
 
 The default world uses the [bundled ground plane and sun](./gazebo_models/README.md). After installation, you can run the demo without a network connection or a prefilled Gazebo cache.
 
+The Web UI opens while Nav2 is starting. Wait for navigation to become available before sending a goal. The demo starts its navigation bridge when the Nav2 lifecycle manager reports that its nodes are active.
+
+If you restart the Web UI separately, it may briefly infer availability from subscriber counts until the first status message arrives. For scripts, wait for `navigation.backend_status.backend_ready` to be true in `/api/nav/status`.
+
 The launch file selects `param/$ROS_DISTRO/burger.yaml` from the installed package. For Jazzy and Lyrical, CMake installs [the same configuration](./param/jazzy/burger.yaml). Rebuild after editing it, or pass `params_file:=/absolute/path/to/your.yaml` to override the defaults.
 
 In the Jazzy and Lyrical Gazebo demos, the Burger publishes `/scan` at 5 Hz. The collision monitor allows 0.3 seconds between scans to accommodate small timing variations and stops the robot if the scans go stale. This setting applies only to the demo.

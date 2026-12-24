@@ -29,6 +29,10 @@ source install/setup.bash
 
 標準のワールドは[同梱の床と照明](./gazebo_models/README.md)を使います。インストール後は Gazebo のキャッシュが空でもオフラインで動作します。
 
+Nav2 の起動中も Web UI を開けます。走行可能と表示されてから目標を送ってください。デモでは Nav2 のライフサイクル管理ノードに有効化の完了を確認してから、走行用のブリッジを起動します。
+
+Web UI だけを後から起動すると、最初の状態通知を受けるまでは購読者数から操作可否を推定することがあります。スクリプトから操作する場合は `/api/nav/status` の `navigation.backend_status.backend_ready` が true になるまで待ってください。
+
 起動時にインストール先の `param/$ROS_DISTRO/burger.yaml` を読み込みます。Jazzy と Lyrical は [同じ設定](./param/jazzy/burger.yaml) を使います。編集後は再ビルドしてください。別の設定を使う場合は起動時に `params_file:=/absolute/path/to/your.yaml` を指定します。
 
 Jazzy と Lyrical の Gazebo デモでは Burger の `/scan` が 5 Hz のため、衝突監視は計測間隔の揺らぎを見込んで 0.3 秒まで許容し、スキャンが途絶えた場合はロボットを停止させます。この設定はデモ専用です。
