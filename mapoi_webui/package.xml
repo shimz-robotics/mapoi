@@ -6,6 +6,8 @@
   <description>Web UI for mapoi - POI editing, navigation, and robot monitoring</description>
   <maintainer email="kimura.shunsuke@shimz.co.jp">Shunsuke Kimura</maintainer>
   <license>MIT</license>
+  <!-- Leaflet. See web/vendor/leaflet/LICENSE. -->
+  <license>BSD-2-Clause</license>
   <url type="repository">https://github.com/shimz-robotics/mapoi</url>
   <url type="bugtracker">https://github.com/shimz-robotics/mapoi/issues</url>
   <author email="kimura.shunsuke@shimz.co.jp">Shunsuke Kimura</author>
